@@ -86,9 +86,14 @@ export interface GameState {
   small_blind: number;
   big_blind: number;
   button_idx: number;
+  dealer_player_id?: string | null;
+  sb_player_id?: string | null;
+  bb_player_id?: string | null;
   current_actor_id: string | null;
   highest_bet: number;
   pot_total: number;
+  pots?: { name: string; amount: number; eligible_player_ids: string[] }[];
+  hero_hand_description?: string | null;
   community_cards: CardData[];
   players: PlayerData[];
   legal_actions: LegalActions | null;

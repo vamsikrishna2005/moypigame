@@ -13,7 +13,12 @@ export const PokerTutor: React.FC<PokerTutorProps> = ({
   heroCards,
   lastAiExplanation
 }) => {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth >= 1024;
+    }
+    return true;
+  });
   const [showHandHierarchy, setShowHandHierarchy] = useState(false);
 
   const legal = gameState.legal_actions;

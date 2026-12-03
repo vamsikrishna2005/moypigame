@@ -38,9 +38,9 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
       <div className="flex flex-col items-center justify-center">
         <button
           onClick={onTakeSeat}
-          className="w-16 h-16 rounded-full border-2 border-dashed border-slate-600 bg-slate-900/60 hover:bg-slate-800 hover:border-yellow-400 text-slate-400 hover:text-yellow-300 transition-all flex flex-col items-center justify-center text-xs font-semibold shadow-inner group"
+          className="w-12 h-12 sm:w-16 sm:h-16 rounded-full border-2 border-dashed border-slate-600 bg-slate-900/60 hover:bg-slate-800 hover:border-yellow-400 text-slate-400 hover:text-yellow-300 transition-all flex flex-col items-center justify-center text-[10px] sm:text-xs font-semibold shadow-inner group cursor-pointer"
         >
-          <span className="text-lg group-hover:scale-110 transition-transform">+</span>
+          <span className="text-sm sm:text-lg leading-none group-hover:scale-110 transition-transform">+</span>
           <span>Seat {seatNumber + 1}</span>
         </button>
       </div>
@@ -71,7 +71,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   return (
     <div className={`relative flex flex-col items-center transition-all duration-300 ${isFolded ? 'opacity-40 grayscale-[40%]' : ''}`}>
       {/* Hole Cards */}
-      <div className="flex -space-x-4 mb-1 z-10">
+      <div className="flex -space-x-3 sm:-space-x-4 mb-0.5 sm:mb-1 z-10">
         {player.cards && player.cards.length > 0 ? (
           player.cards.map((c, i) => {
             const isWinCard = winningCards.some(wc => wc.rank === c.rank && wc.suit === c.suit);
@@ -86,53 +86,53 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
             );
           })
         ) : (
-          <div className="h-14 w-12" />
+          <div className="h-9 sm:h-14 w-10 sm:w-12" />
         )}
       </div>
 
       {/* Avatar Card */}
       <div
-        className={`relative w-28 sm:w-32 bg-slate-900/95 border-2 ${
+        className={`relative w-[84px] sm:w-32 bg-slate-900/95 border-2 ${
           isCurrentActor
             ? 'border-amber-400 ring-2 ring-amber-400/35 shadow-xl'
             : isHero
             ? 'border-emerald-500/70 shadow-lg'
             : 'border-slate-700 shadow-md'
-        } rounded-xl px-2 py-1.5 flex flex-col items-center backdrop-blur-md transition-colors`}
+        } rounded-xl px-1.5 sm:px-2 py-1 sm:py-1.5 flex flex-col items-center backdrop-blur-md transition-colors`}
       >
         {/* Badges on Avatar: Dealer, SB, BB */}
-        <div className="absolute -top-3 flex items-center gap-1 z-20">
+        <div className="absolute -top-2.5 sm:-top-3 flex items-center gap-0.5 sm:gap-1 z-20">
           {isDealer && (
-            <div className="w-5 h-5 rounded-full bg-white text-slate-950 font-black text-xs flex items-center justify-center border-2 border-slate-900 shadow font-mono">
+            <div className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-white text-slate-950 font-black text-[10px] sm:text-xs flex items-center justify-center border border-slate-900 shadow font-mono">
               D
             </div>
           )}
           {isSmallBlind && (
-            <div className="px-1.5 py-0.2 bg-blue-600 text-white font-bold text-[9px] rounded-full border border-blue-400 shadow">
+            <div className="px-1 sm:px-1.5 bg-blue-600 text-white font-bold text-[8px] sm:text-[9px] rounded-full border border-blue-400 shadow">
               SB
             </div>
           )}
           {isBigBlind && (
-            <div className="px-1.5 py-0.2 bg-orange-600 text-white font-bold text-[9px] rounded-full border border-orange-400 shadow">
+            <div className="px-1 sm:px-1.5 bg-orange-600 text-white font-bold text-[8px] sm:text-[9px] rounded-full border border-orange-400 shadow">
               BB
             </div>
           )}
         </div>
 
         {/* Name & AI Badge */}
-        <div className="w-full flex items-center justify-between gap-1 mb-0.5">
-          <div className="flex items-center gap-1 truncate">
-            {player.is_ai ? <Bot className="w-3 h-3 text-cyan-400 shrink-0" /> : <User className="w-3 h-3 text-emerald-400 shrink-0" />}
-            <span className={`text-xs font-bold truncate ${isHero ? 'text-emerald-300' : 'text-slate-200'}`}>
+        <div className="w-full flex items-center justify-between gap-0.5 sm:gap-1 mb-0.5">
+          <div className="flex items-center gap-0.5 sm:gap-1 truncate min-w-0">
+            {player.is_ai ? <Bot className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-cyan-400 shrink-0" /> : <User className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-400 shrink-0" />}
+            <span className={`text-[10px] sm:text-xs font-bold truncate ${isHero ? 'text-emerald-300' : 'text-slate-200'}`}>
               {player.name}
             </span>
           </div>
-          {player.is_ai && getPersonalityBadge(player.ai_personality)}
+          {player.is_ai && <span className="hidden sm:inline">{getPersonalityBadge(player.ai_personality)}</span>}
         </div>
 
         {/* Chips Count */}
-        <div className="w-full bg-slate-950/80 rounded py-0.5 px-1.5 flex items-center justify-center border border-slate-800">
-          <span className="font-mono font-bold text-xs text-yellow-400 tracking-tight">
+        <div className="w-full bg-slate-950/80 rounded py-0.5 px-1 flex items-center justify-center border border-slate-800">
+          <span className="font-mono font-bold text-[10px] sm:text-xs text-yellow-400 tracking-tight">
             ${player.chips.toLocaleString()}
           </span>
         </div>

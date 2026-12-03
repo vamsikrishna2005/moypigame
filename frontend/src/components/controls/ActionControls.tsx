@@ -112,7 +112,14 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRaiseAmount((prev) => Math.max(minRaise, prev - 10))}
+              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-base flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              -
+            </button>
             <input
               type="range"
               min={minRaise}
@@ -120,39 +127,51 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
               step={10}
               value={raiseAmount}
               onChange={(e) => setRaiseAmount(Number(e.target.value))}
-              className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-yellow-400"
+              className="w-full h-2.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-yellow-400"
             />
+            <button
+              type="button"
+              onClick={() => setRaiseAmount((prev) => Math.min(maxRaise, prev + 10))}
+              className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-base flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              +
+            </button>
           </div>
 
           {/* Quick Presets */}
-          <div className="flex items-center justify-between gap-1.5 pt-1">
+          <div className="grid grid-cols-5 gap-1 pt-0.5">
             <button
+              type="button"
               onClick={() => setRaiseAmount(minRaise)}
-              className="px-2.5 py-1 text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition"
+              className="py-1.5 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition cursor-pointer"
             >
-              Min (${minRaise})
+              Min
             </button>
             <button
+              type="button"
               onClick={() => setPresetFraction(0.5)}
-              className="px-2.5 py-1 text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition"
+              className="py-1.5 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition cursor-pointer"
             >
               1/2 Pot
             </button>
             <button
+              type="button"
               onClick={() => setPresetFraction(0.75)}
-              className="px-2.5 py-1 text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition"
+              className="py-1.5 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition cursor-pointer"
             >
               3/4 Pot
             </button>
             <button
+              type="button"
               onClick={() => setPresetFraction(1.0)}
-              className="px-2.5 py-1 text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition"
+              className="py-1.5 text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition cursor-pointer"
             >
               Pot
             </button>
             <button
+              type="button"
               onClick={() => setRaiseAmount(maxRaise)}
-              className="px-2.5 py-1 text-xs font-semibold bg-red-950/80 hover:bg-red-900 border border-red-700/50 rounded-lg text-red-200 transition flex items-center gap-1"
+              className="py-1.5 text-[11px] font-semibold bg-red-950/80 hover:bg-red-900 border border-red-700/50 rounded-lg text-red-200 transition flex items-center justify-center gap-0.5 cursor-pointer"
             >
               <Flame className="w-3 h-3 text-red-400" /> Max
             </button>
@@ -161,7 +180,7 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
       )}
 
       {/* Main Action Buttons */}
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {/* Fold Button */}
         {canFold && (
           <button

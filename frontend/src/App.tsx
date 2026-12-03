@@ -498,27 +498,27 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between selection:bg-yellow-400 selection:text-slate-950 font-sans">
       {/* Top Navigation Bar */}
-      <header className="bg-slate-900/90 border-b border-slate-800 px-3 sm:px-4 py-2 backdrop-blur-md flex items-center justify-between z-30 sticky top-0 shadow-lg gap-2">
+      <header className="bg-slate-900/95 border-b border-slate-800 px-2.5 sm:px-4 py-2 backdrop-blur-md flex items-center justify-between z-30 sticky top-0 shadow-lg gap-1.5 sm:gap-2 overflow-x-auto">
         {/* Brand & Back to Game Select */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {(screen === 'table' || screen === 'challenges') && (
             <button
               onClick={handleLeaveToGameSelect}
-              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition flex items-center gap-1 border border-slate-700 cursor-pointer"
+              className="px-2 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition flex items-center gap-1 border border-slate-700 cursor-pointer"
               title="Back to Game Selection"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Games</span>
             </button>
           )}
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-yellow-500 to-amber-600 flex items-center justify-center shadow-glow-gold border border-yellow-300">
-            <Crown className="w-5 h-5 text-slate-950" />
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-yellow-500 to-amber-600 flex items-center justify-center shadow border border-yellow-300 shrink-0">
+            <Crown className="w-4 h-4 sm:w-5 sm:h-5 text-slate-950" />
           </div>
-          <div>
-            <h1 className="text-base font-black tracking-wide bg-gradient-to-r from-yellow-300 via-amber-200 to-yellow-500 bg-clip-text text-transparent font-serif uppercase leading-tight">
+          <div className="hidden sm:block">
+            <h1 className="text-sm sm:text-base font-black tracking-wide bg-gradient-to-r from-yellow-300 via-amber-200 to-yellow-500 bg-clip-text text-transparent font-serif uppercase leading-tight">
               Royal Hold'em
             </h1>
-            <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block">
+            <span className="text-[9px] sm:text-[10px] text-slate-400 font-semibold uppercase tracking-wider hidden sm:block">
               {screen === 'select_game' ? 'Select Game Mode' : 'Multiplayer Arena'}
             </span>
           </div>
@@ -758,23 +758,23 @@ export const App: React.FC = () => {
               />
             </div>
 
-            {/* Bottom Control Bar & Tutor System */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-end">
-              <div className="lg:col-span-1">
-                <PokerTutor
-                  gameState={roomState.game_state}
-                  heroCards={heroCards}
-                  lastAiExplanation={roomState.last_ai_explanation}
-                />
-              </div>
-
-              <div className="lg:col-span-2">
+            {/* Bottom Control Bar & Tutor System (ActionControls first on mobile!) */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3 items-end">
+              <div className="lg:col-span-2 order-1 lg:order-2">
                 <ActionControls
                   legalActions={roomState.game_state.legal_actions}
                   onAction={handleAction}
                   isMyTurn={isMyTurn}
                   turnSecondsLeft={turnSecondsLeft}
                   turnTimeoutSeconds={turnTimeoutSec}
+                />
+              </div>
+
+              <div className="lg:col-span-1 order-2 lg:order-1">
+                <PokerTutor
+                  gameState={roomState.game_state}
+                  heroCards={heroCards}
+                  lastAiExplanation={roomState.last_ai_explanation}
                 />
               </div>
             </div>

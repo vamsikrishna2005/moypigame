@@ -17,9 +17,9 @@ export const PokerCard: React.FC<PokerCardProps> = ({
   size = 'md'
 }) => {
   const sizeClasses = {
-    sm: 'w-10 h-14 text-xs rounded-md',
-    md: 'w-16 h-24 text-base rounded-lg',
-    lg: 'w-20 h-28 text-lg rounded-xl',
+    sm: 'w-8 h-12 sm:w-10 sm:h-14 text-[10px] sm:text-xs rounded-md',
+    md: 'w-11 h-16 sm:w-16 sm:h-24 text-xs sm:text-base rounded-lg',
+    lg: 'w-14 h-20 sm:w-20 sm:h-28 text-sm sm:text-lg rounded-xl',
   };
 
   const isActuallyHidden = hidden || !card || card.hidden;
@@ -49,21 +49,21 @@ export const PokerCard: React.FC<PokerCardProps> = ({
     >
       {/* Top Left */}
       <div className={`flex flex-col items-center leading-none ${textColor} font-bold`}>
-        <span className="font-mono text-sm tracking-tighter">{rankLabel}</span>
-        <span className="text-xs">{suitSymbol}</span>
+        <span className="font-mono text-[11px] sm:text-sm tracking-tighter">{rankLabel}</span>
+        <span className="text-[10px] sm:text-xs">{suitSymbol}</span>
       </div>
 
       {/* Center Symbol */}
       <div className={`absolute inset-0 flex items-center justify-center ${textColor} opacity-90 pointer-events-none`}>
-        <span className={size === 'sm' ? 'text-lg' : size === 'md' ? 'text-3xl' : 'text-4xl'}>
+        <span className={size === 'sm' ? 'text-sm sm:text-lg' : size === 'md' ? 'text-xl sm:text-3xl' : 'text-2xl sm:text-4xl'}>
           {suitSymbol}
         </span>
       </div>
 
       {/* Bottom Right Inverted */}
       <div className={`flex flex-col items-center leading-none ${textColor} font-bold rotate-180 self-end`}>
-        <span className="font-mono text-sm tracking-tighter">{rankLabel}</span>
-        <span className="text-xs">{suitSymbol}</span>
+        <span className="font-mono text-[11px] sm:text-sm tracking-tighter">{rankLabel}</span>
+        <span className="text-[10px] sm:text-xs">{suitSymbol}</span>
       </div>
     </div>
   );

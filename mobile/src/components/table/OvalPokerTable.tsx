@@ -34,21 +34,18 @@ export const OvalPokerTable: React.FC<OvalPokerTableProps> = ({
     }
   }
 
+  const heroSeatObj = gameState.players.find(p => p.id === heroId);
+  const heroSeatOffset = heroSeatObj ? heroSeatObj.seat_number : 0;
+
   // 6 Seat positions relative to table container
-  // Portrait orientation layout:
-  // Seat 0: Bottom Center (Hero)
-  // Seat 1: Bottom Left
-  // Seat 2: Top Left
-  // Seat 3: Top Center
-  // Seat 4: Top Right
-  // Seat 5: Bottom Right
+  // Portrait orientation layout (Hero rotated to index 0 bottom center):
   const seatPositions: ViewStyle[] = [
-    { bottom: 6, left: '50%', transform: [{ translateX: -42 }] }, // Seat 0 (Hero)
-    { bottom: '26%', left: 4 },                                    // Seat 1
-    { top: '18%', left: 4 },                                       // Seat 2
-    { top: 6, left: '50%', transform: [{ translateX: -42 }] },    // Seat 3
-    { top: '18%', right: 4 },                                      // Seat 4
-    { bottom: '26%', right: 4 },                                   // Seat 5
+    { bottom: 6, left: '50%', transform: [{ translateX: -42 }] }, // Bottom Center (Hero)
+    { bottom: '25%', left: 4 },                                    // Lower Left
+    { top: '16%', left: 4 },                                       // Upper Left
+    { top: 6, left: '50%', transform: [{ translateX: -42 }] },    // Top Center
+    { top: '16%', right: 4 },                                      // Upper Right
+    { bottom: '25%', right: 4 },                                   // Lower Right
   ];
 
   const playersBySeat = new Map(gameState.players.map(p => [p.seat_number, p]));
@@ -105,34 +102,31 @@ export const OvalPokerTable: React.FC<OvalPokerTableProps> = ({
           </View>
         </View>
 
-        {/* 6 Seats Placed Around Table */}
-        {Array.from({ length: maxSeats }).map((_, seatIdx) => {
-          const pos = seatPositions[seatIdx % seatPositions.length];
-          const player = playersBySeat.get(seatIdx);
+        {/* 6 Seats Placed Around Table (Hero rotated to bottom center) */}
+        {Array.from({ length: maxSeats }).map((_, visualIdx) => {
+          const actualSeatIdx = (visualIdx + heroSeatOffset) % maxSeats;
+          const pos = seatPositions[visualIdx % seatPositions.length];
+          const player = playersBySeat.get(actualSeatIdx);
           const isHero = player ? player.id === heroId : false;
           const isActor = player ? player.id === gameState.current_actor_id : false;
-          const isDealer = gameState.button_idx === seatIdx;
-
-          // SB/BB calculation
-          const activeSeats = gameState.players.map(p => p.seat_number);
-          const btnIdxInActive = activeSeats.indexOf(gameState.button_idx);
-          const sbSeat = activeSeats[(btnIdxInActive + 1) % activeSeats.length];
-          const bbSeat = activeSeats[(btnIdxInActive + 2) % activeSeats.length];
-          const isSB = seatIdx === sbSeat;
-          const isBB = seatIdx === bbSeat;
+          const isDealer = player
+            ? (gameState.dealer_player_id ? player.id === gameState.dealer_player_id : gameState.button_idx === actualSeatIdx)
+            : false;
+          const isSB = player ? player.id === gameState.sb_player_id : false;
+          const isBB = player ? player.id === gameState.bb_player_id : false;
 
           return (
-            <View key={seatIdx} style={[styles.seatAbsolute, pos]}>
+            <View key={visualIdx} style={[styles.seatAbsolute, pos]}>
               <PlayerSeat
                 player={player}
-                seatNumber={seatIdx}
+                seatNumber={actualSeatIdx}
                 isHero={isHero}
                 isCurrentActor={isActor}
                 isDealer={isDealer}
                 isSmallBlind={isSB}
                 isBigBlind={isBB}
                 winningCards={winningCards}
-                onTakeSeat={() => onTakeSeat(seatIdx)}
+                onTakeSeat={() => onTakeSeat(actualSeatIdx)}
               />
             </View>
           );
