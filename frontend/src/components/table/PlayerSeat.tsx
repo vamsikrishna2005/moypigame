@@ -11,9 +11,12 @@ interface PlayerSeatProps {
   isDealer: boolean;
   isSmallBlind: boolean;
   isBigBlind: boolean;
+  isDisconnected?: boolean;
   winningCards?: CardData[];
   onTakeSeat?: () => void;
   seatNumber: number;
+  turnSecondsLeft?: number | null;
+  turnTimeoutSeconds?: number;
 }
 
 export const PlayerSeat: React.FC<PlayerSeatProps> = ({
@@ -23,9 +26,12 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   isDealer,
   isSmallBlind,
   isBigBlind,
+  isDisconnected = false,
   winningCards = [],
   onTakeSeat,
-  seatNumber
+  seatNumber,
+  turnSecondsLeft = null,
+  turnTimeoutSeconds = 25
 }) => {
   if (!player) {
     return (
@@ -46,18 +52,19 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
 
   const getPersonalityBadge = (p?: string) => {
     switch (p) {
+      case 'tactical':
       case 'expert':
-        return <span className="bg-purple-900/80 text-purple-200 border border-purple-500/50 text-[10px] px-1.5 py-0.2 rounded-full font-bold">Expert</span>;
+        return <span className="bg-purple-950 text-purple-200 border border-purple-500/40 text-[9px] px-1.5 rounded-full font-bold">Tactical</span>;
       case 'aggressive':
-        return <span className="bg-red-900/80 text-red-200 border border-red-500/50 text-[10px] px-1.5 py-0.2 rounded-full font-bold">Aggro</span>;
-      case 'defensive':
-        return <span className="bg-blue-900/80 text-blue-200 border border-blue-500/50 text-[10px] px-1.5 py-0.2 rounded-full font-bold">Rock</span>;
       case 'bluffing':
-        return <span className="bg-amber-900/80 text-amber-200 border border-amber-500/50 text-[10px] px-1.5 py-0.2 rounded-full font-bold">Bluffer</span>;
+        return <span className="bg-red-950 text-red-200 border border-red-500/40 text-[9px] px-1.5 rounded-full font-bold">Aggro</span>;
+      case 'conservative':
+      case 'defensive':
+        return <span className="bg-blue-950 text-blue-200 border border-blue-500/40 text-[9px] px-1.5 rounded-full font-bold">Tight</span>;
       case 'beginner':
-        return <span className="bg-emerald-900/80 text-emerald-200 border border-emerald-500/50 text-[10px] px-1.5 py-0.2 rounded-full font-bold">Novice</span>;
+        return <span className="bg-emerald-950 text-emerald-200 border border-emerald-500/40 text-[9px] px-1.5 rounded-full font-bold">Novice</span>;
       default:
-        return <span className="bg-slate-800 text-slate-300 text-[10px] px-1.5 py-0.2 rounded-full">Casual</span>;
+        return <span className="bg-slate-800 text-slate-300 text-[9px] px-1.5 rounded-full font-semibold">Balanced</span>;
     }
   };
 
@@ -85,13 +92,13 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
 
       {/* Avatar Card */}
       <div
-        className={`relative w-28 bg-slate-900/90 border-2 ${
+        className={`relative w-28 sm:w-32 bg-slate-900/95 border-2 ${
           isCurrentActor
-            ? 'border-yellow-400 ring-4 ring-yellow-400/40 shadow-glow-gold animate-pulse'
+            ? 'border-amber-400 ring-2 ring-amber-400/35 shadow-xl'
             : isHero
             ? 'border-emerald-500/70 shadow-lg'
             : 'border-slate-700 shadow-md'
-        } rounded-xl px-2 py-1.5 flex flex-col items-center backdrop-blur-md`}
+        } rounded-xl px-2 py-1.5 flex flex-col items-center backdrop-blur-md transition-colors`}
       >
         {/* Badges on Avatar: Dealer, SB, BB */}
         <div className="absolute -top-3 flex items-center gap-1 z-20">
@@ -130,15 +137,48 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
           </span>
         </div>
 
+        {/* Active Turn Countdown Bar */}
+        {isCurrentActor && turnSecondsLeft !== null && !isFolded && !isAllIn && (
+          <div className="w-full mt-1 flex flex-col gap-0.5">
+            <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-wider">
+              <span className={turnSecondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-cyan-300'}>
+                Turn
+              </span>
+              <span className={`font-mono ${turnSecondsLeft <= 5 ? 'text-red-400' : 'text-yellow-300'}`}>
+                {Math.ceil(turnSecondsLeft)}s
+              </span>
+            </div>
+            <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-200 ${
+                  turnSecondsLeft <= 5
+                    ? 'bg-red-500'
+                    : turnSecondsLeft <= 10
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-400'
+                }`}
+                style={{
+                  width: `${Math.min(100, Math.max(0, (turnSecondsLeft / Math.max(1, turnTimeoutSeconds)) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Status text */}
         {isAllIn && (
-          <span className="text-[10px] uppercase font-black text-red-400 tracking-wider animate-bounce mt-0.5">
+          <span className="text-[10px] uppercase font-black text-rose-400 tracking-wider mt-0.5">
             ALL-IN
           </span>
         )}
         {isFolded && (
           <span className="text-[10px] font-semibold text-slate-500 mt-0.5">
             Folded
+          </span>
+        )}
+        {isDisconnected && !isFolded && (
+          <span className="text-[9px] font-semibold text-amber-400 mt-0.5">
+            Reconnecting...
           </span>
         )}
       </div>

@@ -1,22 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { LegalActions } from '../../types/poker';
 import { sound } from '../../sound/audioSynth';
-import { ArrowUp, Check, X, Flame } from 'lucide-react';
+import { ArrowUp, Check, X, Flame, Clock } from 'lucide-react';
 
 interface ActionControlsProps {
   legalActions: LegalActions | null;
   onAction: (action: string, amount: number) => void;
   isMyTurn: boolean;
+  turnSecondsLeft?: number | null;
+  turnTimeoutSeconds?: number;
 }
 
 export const ActionControls: React.FC<ActionControlsProps> = ({
   legalActions,
   onAction,
-  isMyTurn
+  isMyTurn,
+  turnSecondsLeft = null,
+  turnTimeoutSeconds = 25
 }) => {
   const [raiseAmount, setRaiseAmount] = useState<number>(0);
+  const [submitting, setSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
+    setSubmitting(false);
     if (legalActions) {
       setRaiseAmount(legalActions.min_raise_total);
     }
@@ -24,8 +30,14 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
 
   if (!isMyTurn || !legalActions) {
     return (
-      <div className="bg-slate-900/60 backdrop-blur-md border border-slate-800 rounded-2xl p-4 flex items-center justify-center text-slate-400 text-sm italic font-medium">
-        Waiting for opponents to act...
+      <div className="bg-slate-900/60 backdrop-blur-md border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3 text-slate-400 text-sm italic font-medium">
+        <span>Waiting for opponents to act...</span>
+        {turnSecondsLeft !== null && (
+          <span className="not-italic text-xs font-mono font-bold text-cyan-300 bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-cyan-400" />
+            {Math.ceil(turnSecondsLeft)}s
+          </span>
+        )}
       </div>
     );
   }
@@ -42,31 +54,18 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
   const maxRaise = legalActions.max_raise_total;
   const pot = legalActions.pot_total;
 
-  const handleFold = () => {
-    sound.playFold();
-    onAction('fold', 0);
+  const submitAction = (action: string, amount: number, playSfx: () => void) => {
+    if (submitting) return;
+    setSubmitting(true);
+    playSfx();
+    onAction(action, amount);
   };
 
-  const handleCheck = () => {
-    sound.playCheckKnock();
-    onAction('check', 0);
-  };
-
-  const handleCall = () => {
-    sound.playChip();
-    onAction('call', legalActions.call_amount);
-  };
-
-  const handleBetOrRaise = () => {
-    sound.playChip();
-    const actionName = canBet ? 'bet' : 'raise';
-    onAction(actionName, raiseAmount);
-  };
-
-  const handleAllIn = () => {
-    sound.playChip();
-    onAction('all_in', maxRaise);
-  };
+  const handleFold = () => submitAction('fold', 0, () => sound.playFold());
+  const handleCheck = () => submitAction('check', 0, () => sound.playCheckKnock());
+  const handleCall = () => submitAction('call', legalActions.call_amount, () => sound.playChip());
+  const handleBetOrRaise = () => submitAction(canBet ? 'bet' : 'raise', raiseAmount, () => sound.playChip());
+  const handleAllIn = () => submitAction('all_in', maxRaise, () => sound.playChip());
 
   const setPresetFraction = (fraction: number) => {
     sound.playChip();
@@ -76,6 +75,31 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
 
   return (
     <div className="bg-slate-900/90 backdrop-blur-lg border border-slate-700/80 rounded-2xl p-3 shadow-2xl flex flex-col gap-3 max-w-2xl mx-auto">
+      {/* Turn Timer Banner */}
+      {turnSecondsLeft !== null && (
+        <div className="flex flex-col gap-1 bg-slate-950/80 px-3 py-2 rounded-xl border border-slate-800">
+          <div className="flex items-center justify-between text-xs font-bold">
+            <span className="flex items-center gap-1.5 text-yellow-300">
+              <Clock className={`w-3.5 h-3.5 ${turnSecondsLeft <= 5 ? 'text-red-400 animate-ping' : 'text-yellow-400'}`} />
+              Your Turn — Act Before Auto-Fold
+            </span>
+            <span className={`font-mono font-black ${turnSecondsLeft <= 5 ? 'text-red-400' : 'text-emerald-400'}`}>
+              {Math.ceil(turnSecondsLeft)}s
+            </span>
+          </div>
+          <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+            <div
+              className={`h-full transition-all duration-200 ${
+                turnSecondsLeft <= 5 ? 'bg-red-500' : turnSecondsLeft <= 10 ? 'bg-amber-400' : 'bg-emerald-500'
+              }`}
+              style={{
+                width: `${Math.min(100, Math.max(0, (turnSecondsLeft / Math.max(1, turnTimeoutSeconds)) * 100))}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Sizing Controls if Betting or Raising is legal */}
       {(canBet || canRaise) && maxRaise > minRaise && (
         <div className="flex flex-col gap-2 bg-slate-950/70 p-2.5 rounded-xl border border-slate-800">

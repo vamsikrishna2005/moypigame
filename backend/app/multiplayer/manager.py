@@ -2,7 +2,8 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
-from typing import Dict, Set, Optional, Any
+import time
+from typing import Dict, Set, Optional, Any, Callable, Tuple
 from fastapi import WebSocket
 from app.multiplayer.room import GameRoom
 from app.ai.decision_maker import decide_action
@@ -19,6 +20,11 @@ class ConnectionManager:
         self.player_room: Dict[str, str] = {}
         # room_code -> Set[player_id]
         self.room_members: Dict[str, Set[str]] = {}
+        # Optional callback when a hand completes: callback(room_code, summary_dict, hand_number, players_snapshot, action_history)
+        self.on_hand_completed: Optional[Callable[..., None]] = None
+
+    def set_hand_completed_callback(self, callback: Callable[..., None]) -> None:
+        self.on_hand_completed = callback
 
     def generate_room_code(self) -> str:
         code = secrets.token_hex(3).upper()
@@ -34,7 +40,10 @@ class ConnectionManager:
         max_players: int = 6,
         small_blind: int = 10,
         big_blind: int = 20,
-        starting_chips: int = 1000
+        starting_chips: int = 1000,
+        turn_timeout_seconds: int = 25,
+        min_buy_in: int = 200,
+        max_buy_in: int = 5000
     ) -> GameRoom:
         code = self.generate_room_code()
         room = GameRoom(
@@ -45,7 +54,10 @@ class ConnectionManager:
             max_players=max_players,
             small_blind=small_blind,
             big_blind=big_blind,
-            starting_chips=starting_chips
+            starting_chips=starting_chips,
+            turn_timeout_seconds=turn_timeout_seconds,
+            min_buy_in=min_buy_in,
+            max_buy_in=max_buy_in
         )
         self.rooms[code] = room
         self.room_members[code] = set()
@@ -58,6 +70,9 @@ class ConnectionManager:
         if room_code not in self.room_members:
             self.room_members[room_code] = set()
         self.room_members[room_code].add(player_id)
+        room = self.rooms.get(room_code)
+        if room:
+            room.disconnected_players.discard(player_id)
 
     def disconnect(self, player_id: str) -> None:
         if player_id in self.connections:
@@ -65,7 +80,9 @@ class ConnectionManager:
         room_code = self.player_room.pop(player_id, None)
         if room_code and room_code in self.room_members:
             self.room_members[room_code].discard(player_id)
-            # Do not immediately delete room so user can reconnect
+            room = self.rooms.get(room_code)
+            if room and room.game.get_player(player_id):
+                room.disconnected_players.add(player_id)
 
     async def broadcast_room_state(self, room_code: str) -> None:
         """Sends sanitized state to each player according to their view."""
@@ -94,6 +111,116 @@ class ConnectionManager:
                 except Exception:
                     pass
 
+    def _get_turn_signature(self, room: GameRoom) -> Optional[Tuple[int, Street, str, int]]:
+        if (
+            not room.is_started
+            or room.game.street in (Street.SHOWDOWN, Street.COMPLETED)
+            or room.game.current_actor_idx is None
+        ):
+            return None
+        actor = room.game.players[room.game.current_actor_idx]
+        return (
+            room.game.hand_number,
+            room.game.street,
+            actor.id,
+            len(room.game.action_history),
+        )
+
+    def cancel_turn_timer(self, room_code: str) -> None:
+        room = self.rooms.get(room_code)
+        if not room:
+            return
+        room.turn_deadline = None
+        task = room.turn_timer_task
+        room.turn_timer_task = None
+        if task and not task.done():
+            try:
+                current = asyncio.current_task()
+            except RuntimeError:
+                current = None
+            if task is not current:
+                task.cancel()
+
+    def schedule_human_turn_timer(self, room_code: str) -> None:
+        """Starts or resets the countdown timer when it is a human player's turn."""
+        room = self.rooms.get(room_code)
+        if not room:
+            return
+        self.cancel_turn_timer(room_code)
+
+        sig = self._get_turn_signature(room)
+        if sig is None:
+            return
+
+        actor = room.game.players[room.game.current_actor_idx]
+        if actor.is_ai:
+            return
+
+        timeout_sec = max(0.1, float(room.turn_timeout_seconds))
+        room.turn_deadline = time.time() + timeout_sec
+        try:
+            loop = asyncio.get_running_loop()
+            room.turn_timer_task = loop.create_task(
+                self._run_turn_timer(room_code, sig, timeout_sec)
+            )
+        except RuntimeError:
+            pass
+
+    async def _run_turn_timer(
+        self,
+        room_code: str,
+        expected_sig: Tuple[int, Street, str, int],
+        delay_seconds: float
+    ) -> None:
+        try:
+            await asyncio.sleep(delay_seconds)
+        except asyncio.CancelledError:
+            return
+
+        room = self.rooms.get(room_code)
+        if not room:
+            return
+
+        current_sig = self._get_turn_signature(room)
+        if current_sig != expected_sig:
+            return
+
+        actor = room.game.players[room.game.current_actor_idx]
+        if actor.is_ai:
+            return
+
+        room.turn_deadline = None
+        room.turn_timer_task = None
+
+        try:
+            room.game.handle_action(actor.id, "fold", 0)
+        except Exception as e:
+            print(f"Auto-fold error for {actor.id} in {room_code}: {e}")
+            return
+
+        await self.broadcast_event(room_code, {
+            "type": "turn_timeout",
+            "player_id": actor.id,
+            "player_name": actor.name,
+            "message": f"{actor.name} ran out of time and auto-folded."
+        })
+
+        if room.game.street == Street.COMPLETED and room.game.hand_summary:
+            if self.on_hand_completed:
+                snapshot = [p.to_dict(show_cards=True) for p in room.game.players]
+                self.on_hand_completed(
+                    room_code,
+                    room.game.hand_summary,
+                    room.game.hand_number,
+                    snapshot,
+                    list(room.game.action_history),
+                )
+        else:
+            self.schedule_human_turn_timer(room_code)
+
+        await self.broadcast_room_state(room_code)
+        await self.handle_ai_turns(room_code)
+
     async def handle_ai_turns(self, room_code: str) -> None:
         """If current actor is an AI, simulate realistic think time and execute action."""
         room = self.rooms.get(room_code)
@@ -109,6 +236,9 @@ class ConnectionManager:
             current_actor = room.game.players[room.game.current_actor_idx]
             if not current_actor.is_ai:
                 break
+
+            # Clear human turn timer while AI thinks
+            self.cancel_turn_timer(room_code)
 
             # Realistic think delay
             await asyncio.sleep(0.9)
@@ -132,6 +262,19 @@ class ConnectionManager:
             except Exception as e:
                 print(f"Error handling AI action: {e}")
                 break
+
+            if room.game.street == Street.COMPLETED and room.game.hand_summary:
+                if self.on_hand_completed:
+                    snapshot = [p.to_dict(show_cards=True) for p in room.game.players]
+                    self.on_hand_completed(
+                        room_code,
+                        room.game.hand_summary,
+                        room.game.hand_number,
+                        snapshot,
+                        list(room.game.action_history),
+                    )
+            else:
+                self.schedule_human_turn_timer(room_code)
 
             await self.broadcast_room_state(room_code)
 

@@ -4,14 +4,21 @@ from pydantic import BaseModel, Field
 
 
 class CreateRoomRequest(BaseModel):
-    room_name: str = "High Stakes Poker"
+    room_name: str = Field(default="High Stakes Poker", min_length=1, max_length=60)
     host_id: str
     host_name: str
     game_mode: str = "cash"  # cash, tournament, team, practice
     max_players: int = Field(default=6, ge=2, le=9)
-    small_blind: int = 10
-    big_blind: int = 20
-    starting_chips: int = 1000
+    small_blind: int = Field(default=10, ge=1, le=10000)
+    big_blind: int = Field(default=20, ge=2, le=20000)
+    starting_chips: int = Field(default=1000, ge=50, le=100000)
+    min_buy_in: int = Field(default=200, ge=20, le=50000)
+    max_buy_in: int = Field(default=5000, ge=100, le=100000)
+    turn_timeout_seconds: int = Field(default=25, ge=5, le=120)
+
+
+class RebuyRequest(BaseModel):
+    amount: int = Field(default=1000, ge=50, le=50000)
 
 
 class AddBotRequest(BaseModel):
@@ -48,3 +55,7 @@ class ClaimChipsRequest(BaseModel):
 class ChallengeAnswerRequest(BaseModel):
     challenge_id: str
     selected_option_id: str
+
+
+class ClaimTaskRequest(BaseModel):
+    task_id: str

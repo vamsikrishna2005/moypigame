@@ -20,13 +20,12 @@ export interface AuthUser {
 
 interface LoginScreenProps {
   onSuccess: (user: AuthUser) => void;
-  onContinueAsGuest: () => void;
 }
 
 const AVATARS = ['👑 King', '👸 Queen', '🦈 Shark', '🧙 Wizard', '🐯 Tiger', '💎 Diamond'];
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onContinueAsGuest }) => {
-  const [tab, setTab] = useState<'login' | 'register' | 'guest'>('login');
+export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess }) => {
+  const [tab, setTab] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [avatar, setAvatar] = useState(AVATARS[0]);
@@ -84,23 +83,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onContinueA
     }
   };
 
-  const handleGuest = async () => {
-    setLoading(true);
-    try {
-      const guestName = username.trim() || `Player_${Math.floor(1000 + Math.random() * 9000)}`;
-      const res = await api.authGuest(guestName, avatar);
-      if (res.user) {
-        onSuccess(res.user);
-      } else {
-        onContinueAsGuest();
-      }
-    } catch (e) {
-      onContinueAsGuest();
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       {/* Title */}
@@ -122,43 +104,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onContinueA
           style={[styles.tabBtn, tab === 'register' && styles.tabBtnActive]}
           onPress={() => setTab('register')}
         >
-          <Text style={[styles.tabText, tab === 'register' && styles.tabTextActive]}>Register</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabBtn, tab === 'guest' && styles.tabBtnActive]}
-          onPress={() => setTab('guest')}
-        >
-          <Text style={[styles.tabText, tab === 'guest' && styles.tabTextActive]}>Instant Guest</Text>
+          <Text style={[styles.tabText, tab === 'register' && styles.tabTextActive]}>Register (+10,000 Coins)</Text>
         </TouchableOpacity>
       </View>
 
       {/* Card Content */}
       <View style={styles.card}>
-        <Text style={styles.label}>{tab === 'guest' ? 'Nickname (optional)' : 'Username'}</Text>
+        <Text style={styles.label}>Username</Text>
         <TextInput
           style={styles.input}
-          placeholder={tab === 'guest' ? 'e.g. Maverick' : 'Enter username'}
+          placeholder="Enter username"
           placeholderTextColor="#64748b"
           value={username}
           onChangeText={setUsername}
           autoCapitalize="none"
         />
 
-        {tab !== 'guest' && (
-          <>
-            <Text style={styles.label}>Password</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter password"
-              placeholderTextColor="#64748b"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-            />
-          </>
-        )}
+        <Text style={styles.label}>Password</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Enter password"
+          placeholderTextColor="#64748b"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+        />
 
-        {(tab === 'register' || tab === 'guest') && (
+        {tab === 'register' && (
           <>
             <Text style={styles.label}>Choose Avatar</Text>
             <View style={styles.avatarGrid}>
@@ -181,8 +153,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onContinueA
           disabled={loading}
           onPress={() => {
             if (tab === 'login') handleLogin();
-            else if (tab === 'register') handleRegister();
-            else handleGuest();
+            else handleRegister();
           }}
         >
           {loading ? (
@@ -191,9 +162,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onContinueA
             <Text style={styles.primaryBtnText}>
               {tab === 'login'
                 ? 'Sign In & Enter Arena'
-                : tab === 'register'
-                ? 'Create Account (+10,000 Chips)'
-                : 'Play As Guest (+5,000 Chips)'}
+                : 'Create Account (+10,000 Coins)'}
             </Text>
           )}
         </TouchableOpacity>

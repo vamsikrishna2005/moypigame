@@ -8,6 +8,7 @@ from app.engine.deck import Deck
 from app.engine.evaluator import evaluate_hand, HandEvaluation
 from app.engine.pot import PotManager, PotAward
 from app.engine.table import Player, PlayerStatus
+from app.engine.betting import BettingStateMachine
 
 
 class Street(str, Enum):
@@ -48,10 +49,14 @@ class TexasHoldemGame:
 
         self.deck = Deck()
         self.pot_manager = PotManager()
+        self.betting = BettingStateMachine(big_blind=big_blind)
         self.players: List[Player] = []
         self.community_cards: List[Card] = []
 
         self.button_idx: int = 0
+        self.dealer_player_id: Optional[str] = None
+        self.sb_player_id: Optional[str] = None
+        self.bb_player_id: Optional[str] = None
         self.current_actor_idx: Optional[int] = None
         self.street: Street = Street.PREFLOP
 
@@ -77,11 +82,41 @@ class TexasHoldemGame:
     def remove_player(self, player_id: str) -> Optional[Player]:
         for i, p in enumerate(self.players):
             if p.id == player_id:
-                # If game is in progress and player was in hand, fold them
-                if p.is_in_hand and self.street not in (Street.SHOWDOWN, Street.COMPLETED):
+                was_active_turn = (
+                    self.hand_number > 0
+                    and self.street not in (Street.SHOWDOWN, Street.COMPLETED)
+                    and self.current_actor_idx == i
+                )
+                in_active_hand = self.hand_number > 0 and self.street not in (Street.SHOWDOWN, Street.COMPLETED)
+                if p.is_in_hand and in_active_hand:
                     self.pot_manager.player_folded(player_id)
                     p.status = PlayerStatus.FOLDED
-                return self.players.pop(i)
+                    self.action_history.append({
+                        "player_id": p.id,
+                        "player_name": p.name,
+                        "action": "fold",
+                        "amount": 0,
+                        "street": self.street.value
+                    })
+
+                removed = self.players.pop(i)
+
+                if not self.players:
+                    self.button_idx = 0
+                    self.current_actor_idx = None
+                else:
+                    if i < self.button_idx:
+                        self.button_idx -= 1
+                    self.button_idx = self.button_idx % len(self.players)
+
+                    if self.current_actor_idx is not None:
+                        if was_active_turn:
+                            self.current_actor_idx = (i - 1) % len(self.players)
+                            self._check_round_or_hand_completion()
+                        elif i < self.current_actor_idx:
+                            self.current_actor_idx -= 1
+
+                return removed
         return None
 
     def get_player(self, player_id: str) -> Optional[Player]:
@@ -112,6 +147,7 @@ class TexasHoldemGame:
         self.hand_number += 1
         self.deck.reset()
         self.pot_manager = PotManager()
+        self.betting = BettingStateMachine(big_blind=self.big_blind)
         self.community_cards = []
         self.action_history = []
         self.hand_summary = None
@@ -124,11 +160,14 @@ class TexasHoldemGame:
         active = self.get_active_players()
         num_active = len(active)
 
-        # Advance dealer button to next active player
+        # Keep button_idx valid and rotate clockwise to an active player
+        self.button_idx = self.button_idx % len(self.players)
         if self.hand_number > 1:
             self.button_idx = (self.button_idx + 1) % len(self.players)
-            while self.players[self.button_idx].chips <= 0 or self.players[self.button_idx].status == PlayerStatus.SITTING_OUT:
-                self.button_idx = (self.button_idx + 1) % len(self.players)
+        while self.players[self.button_idx].chips <= 0 or self.players[self.button_idx].status == PlayerStatus.SITTING_OUT:
+            self.button_idx = (self.button_idx + 1) % len(self.players)
+
+        self.dealer_player_id = self.players[self.button_idx].id
 
         # Deal cards: 2 for Texas Hold'em, 4 for Omaha
         cards_per_player = 4 if self.game_type == GameType.OMAHA else 2
@@ -156,6 +195,9 @@ class TexasHoldemGame:
             bb_player = self.players[bb_idx]
             first_actor = self.players[utg_idx]
 
+        self.sb_player_id = sb_player.id
+        self.bb_player_id = bb_player.id
+
         # Post Small Blind
         sb_amount = min(self.small_blind, sb_player.chips)
         self._commit_chips(sb_player, sb_amount)
@@ -178,8 +220,11 @@ class TexasHoldemGame:
             "street": Street.PREFLOP.value
         })
 
-        self.highest_bet = self.big_blind
-        self.min_raise_size = self.big_blind
+        self.betting.highest_bet = max(self.big_blind, sb_player.current_bet, bb_player.current_bet)
+        self.betting.min_raise_size = self.big_blind
+        self.betting.last_full_raise = self.big_blind
+        self.highest_bet = self.betting.highest_bet
+        self.min_raise_size = self.betting.min_raise_size
         self.last_raise_diff = self.big_blind
 
         self.street = Street.PREFLOP
@@ -187,7 +232,7 @@ class TexasHoldemGame:
 
         # Check if first actor can act (might be all-in already from posting blind)
         if not first_actor.can_act:
-            self._advance_turn()
+            self._check_round_or_hand_completion()
 
         return True
 
@@ -215,43 +260,26 @@ class TexasHoldemGame:
         if not current_player.can_act:
             return {"actions": [], "call_amount": 0, "min_raise": 0, "max_raise": 0}
 
-        to_call = self.highest_bet - current_player.current_bet
-        can_check = (to_call == 0)
-
-        actions = [ActionType.FOLD.value]
-        if can_check:
-            actions.append(ActionType.CHECK.value)
-        else:
-            actions.append(ActionType.CALL.value)
-
-        # Raise / Bet
-        call_cost = min(to_call, current_player.chips)
-        remaining_after_call = current_player.chips - call_cost
-
-        # Calculate min raise amount (in terms of total player bet this round)
-        min_raise_total = self.highest_bet + self.min_raise_size
-        max_raise_total = current_player.current_bet + current_player.chips
-
-        if remaining_after_call > 0:
-            if self.highest_bet == 0:
-                actions.append(ActionType.BET.value)
-            else:
-                actions.append(ActionType.RAISE.value)
-            actions.append(ActionType.ALL_IN.value)
-        elif current_player.chips > 0 and not can_check:
-            # Player can only call/all-in
-            actions.append(ActionType.ALL_IN.value)
+        active_ids = [p.id for p in self.get_unfolded_players()]
+        info = self.betting.get_legal_actions(
+            player_id=current_player.id,
+            player_chips=current_player.chips,
+            player_current_bet=current_player.current_bet,
+            pot_total=self.pot_manager.total_pot(),
+            active_player_ids=active_ids
+        )
 
         return {
             "player_id": current_player.id,
-            "actions": actions,
-            "to_call": to_call,
-            "call_amount": call_cost,
-            "current_bet": current_player.current_bet,
-            "highest_bet": self.highest_bet,
-            "min_raise_total": min(min_raise_total, max_raise_total),
-            "max_raise_total": max_raise_total,
-            "pot_total": self.pot_manager.total_pot()
+            "actions": info.actions,
+            "to_call": info.to_call,
+            "call_amount": info.call_amount,
+            "current_bet": info.current_bet,
+            "highest_bet": info.highest_bet,
+            "min_raise_total": info.min_raise_total,
+            "max_raise_total": info.max_raise_total,
+            "pot_total": info.pot_total,
+            "can_reopen_action": info.can_reopen_action
         }
 
     def handle_action(self, player_id: str, action: str, amount: int = 0) -> Dict[str, Any]:
@@ -259,7 +287,7 @@ class TexasHoldemGame:
         Executes a player action and advances game state.
         amount is interpreted as total bet for the round for 'raise' or 'bet'.
         """
-        if self.current_actor_idx is None:
+        if self.current_actor_idx is None or self.street in (Street.SHOWDOWN, Street.COMPLETED):
             raise ValueError("No player turn currently active.")
 
         current_player = self.players[self.current_actor_idx]
@@ -267,16 +295,23 @@ class TexasHoldemGame:
             raise ValueError(f"Not player's turn. Expected {current_player.id}, got {player_id}")
 
         legal = self.get_legal_actions(player_id)
-        action_lower = action.lower()
+        action_lower = str(action).lower().strip()
         if action_lower not in legal["actions"]:
             raise ValueError(f"Illegal action: {action_lower}. Legal actions: {legal['actions']}")
 
+        if not isinstance(amount, int) or amount < 0:
+            raise ValueError("Bet amount must be a non-negative integer.")
+
         current_player.acted_in_round = True
         actual_committed = 0
+        unfolded_ids = [p.id for p in self.get_unfolded_players()]
 
         if action_lower == ActionType.FOLD.value:
             current_player.status = PlayerStatus.FOLDED
             self.pot_manager.player_folded(current_player.id)
+            self.betting.record_action(
+                current_player.id, "fold", 0, current_player.current_bet, False, unfolded_ids
+            )
             self.action_history.append({
                 "player_id": current_player.id,
                 "player_name": current_player.name,
@@ -286,6 +321,9 @@ class TexasHoldemGame:
             })
 
         elif action_lower == ActionType.CHECK.value:
+            self.betting.record_action(
+                current_player.id, "check", 0, current_player.current_bet, False, unfolded_ids
+            )
             self.action_history.append({
                 "player_id": current_player.id,
                 "player_name": current_player.name,
@@ -295,8 +333,16 @@ class TexasHoldemGame:
             })
 
         elif action_lower == ActionType.CALL.value:
-            call_needed = self.highest_bet - current_player.current_bet
+            call_needed = self.betting.highest_bet - current_player.current_bet
             actual_committed = self._commit_chips(current_player, call_needed)
+            self.betting.record_action(
+                current_player.id,
+                "call",
+                actual_committed,
+                current_player.current_bet,
+                current_player.status == PlayerStatus.ALL_IN,
+                unfolded_ids
+            )
             self.action_history.append({
                 "player_id": current_player.id,
                 "player_name": current_player.name,
@@ -306,24 +352,33 @@ class TexasHoldemGame:
             })
 
         elif action_lower in (ActionType.BET.value, ActionType.RAISE.value):
-            # Target total bet for this round
             target_bet = amount
+            if target_bet > legal["max_raise_total"]:
+                raise ValueError(f"Raise amount {target_bet} exceeds stack limit {legal['max_raise_total']}")
             if target_bet < legal["min_raise_total"] and target_bet < legal["max_raise_total"]:
                 raise ValueError(f"Raise amount {target_bet} is less than min raise {legal['min_raise_total']}")
 
             chips_to_add = target_bet - current_player.current_bet
+            if chips_to_add <= 0:
+                raise ValueError("Bet/Raise must add positive chips.")
             actual_committed = self._commit_chips(current_player, chips_to_add)
 
-            # Update min raise
-            raise_diff = current_player.current_bet - self.highest_bet
-            if raise_diff > 0:
-                self.min_raise_size = max(self.min_raise_size, raise_diff)
-                self.last_raise_diff = raise_diff
-                self.highest_bet = current_player.current_bet
+            prev_highest = self.betting.highest_bet
+            self.betting.record_action(
+                current_player.id,
+                action_lower,
+                actual_committed,
+                current_player.current_bet,
+                current_player.status == PlayerStatus.ALL_IN,
+                unfolded_ids
+            )
+            self.highest_bet = self.betting.highest_bet
+            self.min_raise_size = self.betting.min_raise_size
+            self.last_raise_diff = self.betting.last_full_raise
 
-                # Reopen action for other players who haven't folded or gone all-in
+            if current_player.current_bet > prev_highest:
                 for p in self.get_actionable_players():
-                    if p.id != current_player.id:
+                    if p.id != current_player.id and p.id not in self.betting.players_who_acted:
                         p.acted_in_round = False
 
             self.action_history.append({
@@ -337,17 +392,27 @@ class TexasHoldemGame:
 
         elif action_lower == ActionType.ALL_IN.value:
             chips_to_add = current_player.chips
+            if chips_to_add <= 0:
+                raise ValueError("Player has no chips to go all-in.")
             actual_committed = self._commit_chips(current_player, chips_to_add)
 
-            if current_player.current_bet > self.highest_bet:
-                raise_diff = current_player.current_bet - self.highest_bet
-                # If full raise, reopen action
-                if raise_diff >= self.min_raise_size:
-                    self.min_raise_size = raise_diff
-                    for p in self.get_actionable_players():
-                        if p.id != current_player.id:
-                            p.acted_in_round = False
-                self.highest_bet = current_player.current_bet
+            prev_highest = self.betting.highest_bet
+            self.betting.record_action(
+                current_player.id,
+                "all_in",
+                actual_committed,
+                current_player.current_bet,
+                True,
+                unfolded_ids
+            )
+            self.highest_bet = self.betting.highest_bet
+            self.min_raise_size = self.betting.min_raise_size
+            self.last_raise_diff = self.betting.last_full_raise
+
+            if current_player.current_bet > prev_highest:
+                for p in self.get_actionable_players():
+                    if p.id != current_player.id and p.id not in self.betting.players_who_acted:
+                        p.acted_in_round = False
 
             self.action_history.append({
                 "player_id": current_player.id,
@@ -370,15 +435,12 @@ class TexasHoldemGame:
             self._end_hand_uncontested(unfolded[0] if unfolded else None)
             return
 
-        # 2. Check if current street betting is complete:
-        # A round is complete when:
-        # - All actionable players have acted, AND
-        # - All non-folded, non-all-in players have matched the highest bet
-        actionable = self.get_actionable_players()
-        all_acted = all(p.acted_in_round for p in actionable)
-        all_matched = all(p.current_bet == self.highest_bet for p in actionable)
-
-        if (len(actionable) <= 1 and (all_acted or len(actionable) == 0)) or (all_acted and all_matched):
+        # 2. Check if current street betting is complete via BettingStateMachine
+        active_info = [
+            (p.id, p.current_bet, p.status == PlayerStatus.ALL_IN)
+            for p in unfolded
+        ]
+        if self.betting.is_round_complete(active_info):
             self._advance_street()
         else:
             self._advance_turn()
@@ -402,6 +464,7 @@ class TexasHoldemGame:
         """Transitions between preflop -> flop -> turn -> river -> showdown."""
         # Reset round bets for pot manager and players
         self.pot_manager.end_round()
+        self.betting.reset_for_street()
         for p in self.players:
             p.reset_for_new_round()
 
@@ -486,8 +549,12 @@ class TexasHoldemGame:
             })
 
         all_in_ids = {p.id for p in self.players if p.status == PlayerStatus.ALL_IN}
-        # Clockwise seat order starting from small blind
-        seat_order = [p.id for p in self.players]
+        # Clockwise seat order starting left of dealer button
+        num_p = len(self.players)
+        seat_order = [
+            self.players[(self.button_idx + 1 + i) % num_p].id
+            for i in range(num_p)
+        ]
 
         awards = self.pot_manager.award_showdown(evaluations, all_in_ids, seat_order)
         self.hand_awards = awards
@@ -524,6 +591,17 @@ class TexasHoldemGame:
             table_players.append(p.to_dict(show_cards=can_reveal))
 
         legal = self.get_legal_actions(player_id) if player_id and player_id == curr_actor_id else None
+        all_in_ids = {p.id for p in self.players if p.status == PlayerStatus.ALL_IN}
+        pots_breakdown = self.pot_manager.get_pots_summary(all_in_ids)
+
+        hero_hand_description = None
+        if player_id:
+            hero_p = self.get_player(player_id)
+            if hero_p and hero_p.is_in_hand and len(hero_p.cards) + len(self.community_cards) >= 5:
+                try:
+                    hero_hand_description = evaluate_hand(hero_p.cards + self.community_cards).description
+                except Exception:
+                    hero_hand_description = None
 
         return {
             "table_id": self.table_id,
@@ -532,12 +610,17 @@ class TexasHoldemGame:
             "small_blind": self.small_blind,
             "big_blind": self.big_blind,
             "button_idx": self.button_idx,
+            "dealer_player_id": self.dealer_player_id,
+            "sb_player_id": self.sb_player_id,
+            "bb_player_id": self.bb_player_id,
             "current_actor_id": curr_actor_id,
             "highest_bet": self.highest_bet,
             "pot_total": self.pot_manager.total_pot(),
+            "pots": pots_breakdown,
+            "hero_hand_description": hero_hand_description,
             "community_cards": [c.to_dict() for c in self.community_cards],
             "players": table_players,
             "legal_actions": legal,
             "hand_summary": self.hand_summary,
-            "action_history": self.action_history[-10:] if self.action_history else []
+            "action_history": self.action_history[-15:] if self.action_history else []
         }

@@ -4,8 +4,9 @@ import socket
 from fastapi import APIRouter, Depends, HTTPException, Header
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import User, PlayerStats, hash_password, verify_password
+from app.models import User, PlayerStats, ChipTransaction, hash_password, verify_password
 from app.schemas import RegisterRequest, LoginRequest, GuestLoginRequest, ClaimChipsRequest
+from app.services.chip_service import record_transaction
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -70,11 +71,19 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
         password_hash=pwd_hash,
         session_token=token,
         avatar=req.avatar or "avatar_1",
-        chips=5000
+        chips=10000
     )
     stats = PlayerStats(user_id=user_id)
+    tx = ChipTransaction(
+        user_id=user_id,
+        tx_type="welcome_bonus",
+        amount=10000,
+        balance_after=10000,
+        description="Welcome bonus: 10,000 coins"
+    )
     db.add(user)
     db.add(stats)
+    db.add(tx)
     db.commit()
     db.refresh(user)
 
@@ -107,35 +116,10 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
 
 @router.post("/guest")
 def guest_login(req: GuestLoginRequest, db: Session = Depends(get_db)):
-    guest_suffix = secrets.token_hex(3).upper()
-    username = req.username.strip() if req.username else f"Player_{guest_suffix}"
-    
-    # Check if exists, append random suffix if needed
-    existing = db.query(User).filter(User.username.ilike(username)).first()
-    if existing:
-        username = f"{username}_{guest_suffix}"
-
-    user_id = f"guest_{secrets.token_hex(6)}"
-    token = secrets.token_hex(32)
-
-    user = User(
-        id=user_id,
-        username=username,
-        password_hash=None,
-        session_token=token,
-        avatar=req.avatar or "avatar_1",
-        chips=5000
+    raise HTTPException(
+        status_code=403,
+        detail="Guest play is disabled. Please register or sign in to receive 10,000 coins and enter."
     )
-    stats = PlayerStats(user_id=user_id)
-    db.add(user)
-    db.add(stats)
-    db.commit()
-    db.refresh(user)
-
-    return {
-        "token": token,
-        "user": user.to_dict()
-    }
 
 
 @router.get("/me")
@@ -147,9 +131,22 @@ def get_me(current_user: User = Depends(get_current_user), db: Session = Depends
     }
 
 
+@router.post("/logout")
+def logout(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    current_user.session_token = None
+    db.commit()
+    return {"status": "ok", "message": "Logged out successfully."}
+
+
 @router.post("/claim-chips")
 def claim_free_chips(req: ClaimChipsRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    current_user.chips += req.amount
+    record_transaction(
+        db=db,
+        user=current_user,
+        tx_type="claim_bonus",
+        delta=req.amount,
+        description=f"Claimed ${req.amount:,} free virtual chips"
+    )
     db.commit()
     db.refresh(current_user)
     return {

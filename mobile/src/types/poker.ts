@@ -121,6 +121,10 @@ export interface RoomState {
   max_players: number;
   is_started: boolean;
   spectator_count: number;
+  turn_timeout_seconds?: number;
+  turn_deadline?: number | null;
+  turn_remaining_seconds?: number | null;
+  server_time?: number;
   game_state: GameState;
   team_scores: TeamScore[] | null;
   tournament_state: TournamentState | null;

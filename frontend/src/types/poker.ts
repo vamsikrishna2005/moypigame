@@ -79,6 +79,12 @@ export interface ActionLog {
   street: string;
 }
 
+export interface PotSummary {
+  name: string;
+  amount: number;
+  eligible_player_ids: string[];
+}
+
 export interface GameState {
   table_id: string;
   hand_number: number;
@@ -86,9 +92,14 @@ export interface GameState {
   small_blind: number;
   big_blind: number;
   button_idx: number;
+  dealer_player_id?: string | null;
+  sb_player_id?: string | null;
+  bb_player_id?: string | null;
   current_actor_id: string | null;
   highest_bet: number;
   pot_total: number;
+  pots?: PotSummary[];
+  hero_hand_description?: string | null;
   community_cards: CardData[];
   players: PlayerData[];
   legal_actions: LegalActions | null;
@@ -119,12 +130,32 @@ export interface RoomState {
   host_id: string;
   game_mode: 'cash' | 'tournament' | 'team' | 'practice';
   max_players: number;
+  small_blind?: number;
+  big_blind?: number;
+  min_buy_in?: number;
+  max_buy_in?: number;
   is_started: boolean;
   spectator_count: number;
+  disconnected_player_ids?: string[];
+  turn_timeout_seconds?: number;
+  turn_deadline?: number | null;
+  turn_remaining_seconds?: number | null;
+  server_time?: number;
   game_state: GameState;
   team_scores: TeamScore[] | null;
   tournament_state: TournamentState | null;
   last_ai_explanation: { player_name: string; action: string; explanation: string } | null;
+}
+
+export interface ChipTransaction {
+  id: number;
+  user_id: string;
+  tx_type: string;
+  amount: number;
+  balance_after: number;
+  room_code?: string | null;
+  description: string;
+  created_at: string;
 }
 
 export interface Challenge {
@@ -154,4 +185,5 @@ export interface UserStats {
   aggression_factor: number;
   tournaments_played: number;
   tournaments_won: number;
+  best_winning_hand?: string;
 }

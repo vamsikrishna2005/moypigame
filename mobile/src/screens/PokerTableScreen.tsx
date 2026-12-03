@@ -28,10 +28,31 @@ export const PokerTableScreen: React.FC<PokerTableScreenProps> = ({
   const [showRankings, setShowRankings] = useState(false);
   const [isMuted, setIsMuted] = useState(soundManager.getMuted());
   const [isVib, setIsVib] = useState(soundManager.getVibrationEnabled());
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
 
   const gameState = roomState.game_state;
   const isHandOver = gameState.street === 'completed';
   const summary = gameState.hand_summary;
+
+  useEffect(() => {
+    if (
+      roomState.turn_deadline == null ||
+      roomState.server_time == null ||
+      !gameState.current_actor_id
+    ) {
+      setSecondsLeft(null);
+      return;
+    }
+    const anchorRemaining = Math.max(0, roomState.turn_deadline - roomState.server_time);
+    const anchorMs = Date.now();
+    setSecondsLeft(anchorRemaining);
+
+    const timer = setInterval(() => {
+      const elapsed = (Date.now() - anchorMs) / 1000;
+      setSecondsLeft(Math.max(0, anchorRemaining - elapsed));
+    }, 250);
+    return () => clearInterval(timer);
+  }, [roomState.turn_deadline, roomState.server_time, gameState.current_actor_id]);
 
   // Sound & Haptic on Showdown
   useEffect(() => {
@@ -65,6 +86,11 @@ export const PokerTableScreen: React.FC<PokerTableScreenProps> = ({
           <View style={styles.roomCodeBox}>
             <Text style={styles.roomCodeLabel}>ROOM:</Text>
             <Text style={styles.roomCodeVal}>{roomState.room_code}</Text>
+            {secondsLeft !== null && (
+              <Text style={[styles.timerPill, secondsLeft <= 5 && styles.timerPillUrgent]}>
+                ⏱ {Math.ceil(secondsLeft)}s
+              </Text>
+            )}
           </View>
 
           <View style={styles.headerRight}>
@@ -176,6 +202,15 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     fontWeight: '900',
     fontSize: 12,
+  },
+  timerPill: {
+    color: '#38bdf8',
+    fontSize: 11,
+    fontWeight: '900',
+    marginLeft: 6,
+  },
+  timerPillUrgent: {
+    color: '#f87171',
   },
   headerRight: {
     flexDirection: 'row',

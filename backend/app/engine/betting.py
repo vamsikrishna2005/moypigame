@@ -153,9 +153,11 @@ class BettingStateMachine:
         2. All non-all-in active players have matched highest_bet.
         """
         non_all_in = [p for p in active_players_info if not p[2]]
-        if len(non_all_in) <= 1:
-            # 0 or 1 players with remaining chips -> round complete
-            return all(p[0] in self.players_who_acted for p in non_all_in)
+        if len(non_all_in) == 0:
+            return True
+        if len(non_all_in) == 1:
+            pid, cur_bet, _ = non_all_in[0]
+            return (pid in self.players_who_acted) and (cur_bet == self.highest_bet)
 
         all_acted = all(p[0] in self.players_who_acted for p in non_all_in)
         all_matched = all(p[1] == self.highest_bet for p in non_all_in)

@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Dict, List, Set, Tuple, Optional
+from typing import Dict, List, Set, Tuple, Optional, Any
 from dataclasses import dataclass, field
 
 
@@ -101,6 +101,19 @@ class PotManager:
 
         return pots
 
+    def get_pots_summary(self, all_in_player_ids: Set[str]) -> List[Dict[str, Any]]:
+        """Returns labeled pot tiers (Main Pot, Side Pot 1, ...) for UI display."""
+        tiers = self.calculate_side_pots(all_in_player_ids)
+        summary = []
+        for idx, tier in enumerate(tiers):
+            label = "Main Pot" if idx == 0 else f"Side Pot {idx}"
+            summary.append({
+                "name": label,
+                "amount": tier.amount,
+                "eligible_player_ids": list(tier.eligible_player_ids)
+            })
+        return summary
+
     def award_uncontested(self, winner_id: str) -> List[PotAward]:
         """When all other players fold, remaining player wins the entire pot."""
         total = self.total_pot()
@@ -150,8 +163,11 @@ class PotManager:
             split_amount = pot.amount // len(winners)
             remainder = pot.amount % len(winners)
 
-            # Order winners by seat order for odd chip distribution
+            # Order winners clockwise from left of dealer button for odd chip distribution
             ordered_winners = [pid for pid in seat_order if pid in winners]
+            for pid in winners:
+                if pid not in ordered_winners:
+                    ordered_winners.append(pid)
 
             for i, winner_id in enumerate(ordered_winners):
                 chips = split_amount + (1 if i < remainder else 0)

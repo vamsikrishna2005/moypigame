@@ -22,18 +22,25 @@ def test_register_and_login():
     db = SessionLocal()
     try:
         username = f"TestUser_{uuid.uuid4().hex[:6]}"
-        # Register
+        # Register -> must award 10,000 basic welcome coins!
         reg_req = RegisterRequest(username=username, password="password123", avatar="avatar_shark")
         reg_res = register(reg_req, db=db)
         assert "token" in reg_res
         assert reg_res["user"]["username"] == username
-        assert reg_res["user"]["chips"] == 5000
+        assert reg_res["user"]["chips"] == 10000
 
         # Login success
         log_req = LoginRequest(username=username, password="password123")
         log_res = login(log_req, db=db)
         assert "token" in log_res
         assert log_res["user"]["username"] == username
+
+        # Claim chips works for authenticated registered user
+        from app.models import User
+        user = db.query(User).filter(User.id == reg_res["user"]["id"]).first()
+        claim_res = claim_free_chips(ClaimChipsRequest(amount=2000), current_user=user, db=db)
+        assert claim_res["status"] == "ok"
+        assert claim_res["total_chips"] == 12000
 
         # Login failure (wrong password)
         with pytest.raises(HTTPException):
@@ -42,20 +49,12 @@ def test_register_and_login():
         db.close()
 
 
-def test_guest_login_and_claim_chips():
+def test_guest_login_disabled_without_registration():
     db = SessionLocal()
     try:
-        guest_res = guest_login(GuestLoginRequest(avatar="avatar_king"), db=db)
-        assert "token" in guest_res
-        assert guest_res["user"]["username"].startswith("Player_")
-        assert guest_res["user"]["chips"] == 5000
-
-        # Claim chips
-        from app.models import User
-        user = db.query(User).filter(User.id == guest_res["user"]["id"]).first()
-        claim_res = claim_free_chips(ClaimChipsRequest(amount=2000), current_user=user, db=db)
-        assert claim_res["status"] == "ok"
-        assert claim_res["total_chips"] == 7000
+        with pytest.raises(HTTPException) as exc:
+            guest_login(GuestLoginRequest(avatar="avatar_king"), db=db)
+        assert exc.value.status_code == 403
     finally:
         db.close()
 

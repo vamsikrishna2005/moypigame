@@ -151,7 +151,6 @@ export default function App() {
       {currentScreen === 'login' && (
         <LoginScreen
           onSuccess={handleLoginSuccess}
-          onContinueAsGuest={handleContinueAsGuest}
         />
       )}
 

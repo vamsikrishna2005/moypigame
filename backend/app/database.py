@@ -17,16 +17,21 @@ Base = declarative_base()
 
 def init_db():
     Base.metadata.create_all(bind=engine)
-    # Safe migration for newly added columns if table already existed
+    # Safe migration for newly added columns if tables already existed
     if DATABASE_URL.startswith("sqlite"):
         with engine.connect() as conn:
             try:
-                result = conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()
-                existing_cols = {row[1] for row in result}
-                if "password_hash" not in existing_cols:
+                user_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
+                if "password_hash" not in user_cols:
                     conn.exec_driver_sql("ALTER TABLE users ADD COLUMN password_hash VARCHAR")
-                if "session_token" not in existing_cols:
+                if "session_token" not in user_cols:
                     conn.exec_driver_sql("ALTER TABLE users ADD COLUMN session_token VARCHAR")
+
+                stats_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(player_stats)").fetchall()}
+                if stats_cols and "best_winning_hand" not in stats_cols:
+                    conn.exec_driver_sql("ALTER TABLE player_stats ADD COLUMN best_winning_hand VARCHAR DEFAULT ''")
+                if stats_cols and "challenges_solved" not in stats_cols:
+                    conn.exec_driver_sql("ALTER TABLE player_stats ADD COLUMN challenges_solved INTEGER DEFAULT 0")
                 conn.commit()
             except Exception as e:
                 print(f"DB Migration warning: {e}")

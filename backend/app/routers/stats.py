@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User, PlayerStats, HandHistory, Achievement
 from app.schemas import UserCreate
+from app.services.chip_service import get_user_transactions
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
@@ -34,12 +35,14 @@ def get_user_stats(user_id: str, db: Session = Depends(get_db)):
 
     stats = db.query(PlayerStats).filter(PlayerStats.user_id == user_id).first()
     achievements = db.query(Achievement).filter(Achievement.user_id == user_id).all()
-    history = db.query(HandHistory).filter(HandHistory.hero_id == user_id).order_by(HandHistory.id.desc()).limit(20).all()
+    history = db.query(HandHistory).filter(HandHistory.hero_id == user_id).order_by(HandHistory.id.desc()).limit(25).all()
+    transactions = get_user_transactions(db, user_id, limit=30)
 
     return {
         "user": {
             "id": user.id,
             "username": user.username,
+            "avatar": user.avatar,
             "chips": user.chips
         },
         "stats": stats.to_dict() if stats else {},
@@ -60,5 +63,18 @@ def get_user_stats(user_id: str, db: Session = Depends(get_db)):
                 "created_at": h.created_at.isoformat()
             }
             for h in history
-        ]
+        ],
+        "transactions": transactions
+    }
+
+
+@router.get("/transactions/{user_id}")
+def list_user_transactions(user_id: str, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {
+        "user_id": user.id,
+        "chips": user.chips,
+        "transactions": get_user_transactions(db, user_id, limit=50)
     }

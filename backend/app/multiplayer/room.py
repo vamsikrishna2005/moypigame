@@ -1,6 +1,7 @@
 from __future__ import annotations
 import asyncio
 import secrets
+import time
 from typing import Dict, List, Optional, Any, Set
 from app.engine.game import TexasHoldemGame, Street, ActionType, GameType
 from app.engine.table import Player, PlayerStatus
@@ -19,7 +20,10 @@ class GameRoom:
         max_players: int = 6,
         small_blind: int = 10,
         big_blind: int = 20,
-        starting_chips: int = 1000
+        starting_chips: int = 1000,
+        turn_timeout_seconds: int = 25,
+        min_buy_in: int = 200,
+        max_buy_in: int = 5000
     ):
         self.room_code = room_code
         self.room_name = room_name
@@ -27,6 +31,8 @@ class GameRoom:
         self.game_mode = game_mode
         self.max_players = max_players
         self.starting_chips = starting_chips
+        self.min_buy_in = min_buy_in
+        self.max_buy_in = max(min_buy_in, max_buy_in)
         self.small_blind = small_blind
         self.big_blind = big_blind
 
@@ -46,8 +52,11 @@ class GameRoom:
 
         self.spectators: Set[str] = set()
         self.ready_players: Set[str] = set()
+        self.charged_buy_ins: Set[str] = set()
+        self.disconnected_players: Set[str] = set()
         self.is_started: bool = False
-        self.turn_timeout_seconds: int = 25
+        self.turn_timeout_seconds: int = turn_timeout_seconds
+        self.turn_deadline: Optional[float] = None
         self.ai_task: Optional[asyncio.Task] = None
         self.turn_timer_task: Optional[asyncio.Task] = None
         self.last_ai_explanation: Optional[Dict[str, str]] = None
@@ -121,9 +130,9 @@ class GameRoom:
         # Ensure hero is seated at seat 0
         self.add_human_player(hero_id, hero_name, avatar="avatar_hero")
 
-        # 5 distinct personalities matching Section 5:
-        # Beginner, Casual, Aggressive, Defensive, Expert
-        personalities = ["beginner", "casual", "aggressive", "defensive", "expert"]
+        # 5 distinct personalities matching Section 4:
+        # Beginner, Conservative, Balanced, Aggressive, Tactical
+        personalities = ["beginner", "conservative", "balanced", "aggressive", "tactical"]
         for p in personalities:
             if len(self.game.players) < 6:
                 self.add_bot_player(personality=p)
@@ -172,14 +181,28 @@ class GameRoom:
                 "eliminated": self.tournament.eliminated_players
             }
 
+        now = time.time()
+        turn_remaining = None
+        if self.turn_deadline is not None:
+            turn_remaining = max(0.0, round(self.turn_deadline - now, 1))
+
         return {
             "room_code": self.room_code,
             "room_name": self.room_name,
             "host_id": self.host_id,
             "game_mode": self.game_mode,
             "max_players": self.max_players,
+            "small_blind": self.game.small_blind,
+            "big_blind": self.game.big_blind,
+            "min_buy_in": self.min_buy_in,
+            "max_buy_in": self.max_buy_in,
             "is_started": self.is_started,
             "spectator_count": len(self.spectators),
+            "disconnected_player_ids": list(self.disconnected_players),
+            "turn_timeout_seconds": self.turn_timeout_seconds,
+            "turn_deadline": self.turn_deadline,
+            "turn_remaining_seconds": turn_remaining,
+            "server_time": now,
             "game_state": game_state,
             "team_scores": team_scores,
             "tournament_state": tournament_state,

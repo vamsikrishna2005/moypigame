@@ -34,7 +34,7 @@ class User(Base):
     password_hash = Column(String, nullable=True)
     session_token = Column(String, nullable=True, index=True)
     avatar = Column(String, default="avatar_1")
-    chips = Column(Integer, default=5000)
+    chips = Column(Integer, default=10000)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     stats = relationship("PlayerStats", back_populates="user", uselist=False, cascade="all, delete-orphan")
@@ -64,6 +64,8 @@ class PlayerStats(Base):
     fold_count = Column(Integer, default=0)
     tournaments_played = Column(Integer, default=0)
     tournaments_won = Column(Integer, default=0)
+    challenges_solved = Column(Integer, default=0)
+    best_winning_hand = Column(String, default="")
 
     user = relationship("User", back_populates="stats")
 
@@ -73,15 +75,17 @@ class PlayerStats(Base):
             "user_id": self.user_id,
             "hands_played": self.hands_played,
             "hands_won": self.hands_won,
-            "win_rate": round((self.hands_won / total) * 100, 1),
+            "win_rate": round((self.hands_won / total) * 100, 1) if self.hands_played > 0 else 0.0,
             "showdowns_won": self.showdowns_won,
             "total_chips_won": self.total_chips_won,
-            "vpip_pct": round((self.vpip_count / total) * 100, 1),
-            "pfr_pct": round((self.pfr_count / total) * 100, 1),
-            "fold_frequency": round((self.fold_count / total) * 100, 1),
-            "aggression_factor": round((self.pfr_count / max(1, self.hands_played - self.fold_count)), 2),
+            "vpip_pct": round((self.vpip_count / total) * 100, 1) if self.hands_played > 0 else 0.0,
+            "pfr_pct": round((self.pfr_count / total) * 100, 1) if self.hands_played > 0 else 0.0,
+            "fold_frequency": round((self.fold_count / total) * 100, 1) if self.hands_played > 0 else 0.0,
+            "aggression_factor": round((self.pfr_count / max(1, self.hands_played - self.fold_count)), 2) if self.hands_played > 0 else 0.0,
             "tournaments_played": self.tournaments_played,
-            "tournaments_won": self.tournaments_won
+            "tournaments_won": self.tournaments_won,
+            "challenges_solved": self.challenges_solved or 0,
+            "best_winning_hand": self.best_winning_hand or ""
         }
 
 
@@ -106,10 +110,45 @@ class Achievement(Base):
     __tablename__ = "achievements"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(String, ForeignKey("users.id"))
+    user_id = Column(String, ForeignKey("users.id"), index=True)
     code = Column(String, nullable=False)
     name = Column(String, nullable=False)
     description = Column(String, nullable=False)
     unlocked_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="achievements")
+
+
+class ChipTransaction(Base):
+    __tablename__ = "chip_transactions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String, ForeignKey("users.id"), index=True, nullable=False)
+    tx_type = Column(String, nullable=False)  # welcome_bonus, claim_bonus, buy_in, rebuy, cash_out, payout
+    amount = Column(Integer, nullable=False)
+    balance_after = Column(Integer, nullable=False)
+    room_code = Column(String, nullable=True, index=True)
+    description = Column(String, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "tx_type": self.tx_type,
+            "amount": self.amount,
+            "balance_after": self.balance_after,
+            "room_code": self.room_code,
+            "description": self.description,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class TaskClaim(Base):
+    __tablename__ = "task_claims"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String, ForeignKey("users.id"), index=True, nullable=False)
+    task_id = Column(String, index=True, nullable=False)
+    reward_amount = Column(Integer, nullable=False)
+    claimed_at = Column(DateTime, default=datetime.datetime.utcnow)

@@ -17,7 +17,7 @@ const AVATARS = [
 ];
 
 export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose, initialMode = 'login' }) => {
-  const [mode, setMode] = useState<'login' | 'register' | 'guest'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [selectedAvatar, setSelectedAvatar] = useState('avatar_shark');
@@ -54,7 +54,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose, initia
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Registration failed');
         onSuccess(data.user, data.token);
-      } else if (mode === 'login') {
+      } else {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -65,18 +65,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose, initia
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Login failed');
-        onSuccess(data.user, data.token);
-      } else if (mode === 'guest') {
-        const res = await fetch('/api/auth/guest', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: username.trim() || undefined,
-            avatar: selectedAvatar,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Guest login failed');
         onSuccess(data.user, data.token);
       }
     } catch (err: any) {
@@ -97,9 +85,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose, initia
             </div>
             <div>
               <h2 className="text-lg font-black tracking-wide text-white font-serif uppercase">
-                {mode === 'login' ? 'Sign In to Arena' : mode === 'register' ? 'Create New Account' : 'Instant Guest Play'}
+                {mode === 'login' ? 'Sign In to Arena' : 'Create New Account'}
               </h2>
-              <span className="text-xs text-yellow-400 font-semibold">Virtual Chips & Real-Time Multiplayer</span>
+              <span className="text-xs text-yellow-400 font-semibold">10,000 Coins Welcome Bonus</span>
             </div>
           </div>
           <button
@@ -128,16 +116,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose, initia
               mode === 'register' ? 'bg-yellow-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
             }`}
           >
-            Register
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode('guest'); setError(null); }}
-            className={`flex-1 py-2 rounded-lg transition ${
-              mode === 'guest' ? 'bg-yellow-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Quick Guest
+            Register (+10k)
           </button>
         </div>
 
@@ -175,49 +154,43 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose, initia
 
           {/* Username */}
           <div>
-            <label className="text-xs text-slate-400 font-semibold mb-1 block">
-              {mode === 'guest' ? 'Nickname (Optional):' : 'Username:'}
-            </label>
+            <label className="text-xs text-slate-400 font-semibold mb-1 block">Username:</label>
             <div className="relative">
               <User className="w-4 h-4 text-slate-500 absolute left-3 top-3 pointer-events-none" />
               <input
                 type="text"
-                placeholder={mode === 'guest' ? 'e.g. CardShark (auto-assigned if blank)' : 'Enter username'}
+                placeholder="Enter username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                required={mode !== 'guest'}
+                required
                 className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-400"
               />
             </div>
           </div>
 
           {/* Password for Login & Register */}
-          {mode !== 'guest' && (
-            <div>
-              <label className="text-xs text-slate-400 font-semibold mb-1 block">Password:</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3 pointer-events-none" />
-                <input
-                  type="password"
-                  placeholder="Enter password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-400"
-                />
-              </div>
+          <div>
+            <label className="text-xs text-slate-400 font-semibold mb-1 block">Password:</label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3 pointer-events-none" />
+              <input
+                type="password"
+                placeholder="Enter password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-400"
+              />
             </div>
-          )}
+          </div>
 
           {/* Perks info */}
           <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/80">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
               {mode === 'register'
-                ? 'Accounts start with $5,000 free virtual chips & permanent career stat tracking.'
-                : mode === 'guest'
-                ? 'Jump straight onto any table! You can register a full account at any time.'
-                : 'Welcome back! Your chip balance & achievements will be loaded.'}
+                ? 'Accounts start with 10,000 free welcome coins & Tasks access.'
+                : 'Welcome back! Your coin balance & achievements will be loaded.'}
             </span>
           </div>
 
@@ -232,9 +205,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, onClose, initia
               ? 'Connecting...'
               : mode === 'login'
               ? 'Enter Arena'
-              : mode === 'register'
-              ? 'Create Account & Play'
-              : 'Play as Guest'}
+              : 'Create Account (+10,000 Coins)'}
           </button>
         </form>
       </div>

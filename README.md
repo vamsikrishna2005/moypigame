@@ -119,18 +119,20 @@ c:\My_poker\
 ## 🚀 Quick Start Guide
 
 ### 1. Run Automated Backend Tests
-Verify the complete rules engine, side pots, chip conservation, AI logic, and APIs:
+Verify the complete rules engine, side pots, chip conservation, chip ledger, WebSocket auth, turn timer auto-fold, AI logic, and end-to-end user journey:
 ```bash
 python -m pytest backend/tests -v
 ```
-*(All 20 unit tests pass in ~3 seconds)*
+*(36 automated unit & integration tests)*
 
-### 2. Start Backend Server
+### 2. Start Backend + Web Application Server
 ```bash
-uvicorn app.main:app --app-dir backend --reload --host 0.0.0.0 --port 8000
+npm --prefix frontend run build
+python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8008
 ```
-- API Health Check: `http://localhost:8000/api/health`
-- Interactive API Docs: `http://localhost:8000/docs`
+- Web App (Desktop & Mobile Browser): `http://localhost:8008/`
+- API Health Check: `http://localhost:8008/api/health`
+- Interactive API Docs: `http://localhost:8008/docs`
 
 ### 3. Run Mobile App on Android Device or Emulator
 ```bash
@@ -172,29 +174,15 @@ npm start
 
 ---
 
-## 🧪 Testing Coverage (20/20 Passed)
+## 🧪 Testing Coverage (36/36 Passed)
 
 The automated test suite (`backend/tests/`) covers:
-1. `test_card_creation_and_string_representation`: Suit and rank validation.
-2. `test_deck_unique_and_draw`: Deck integrity, 52-card uniqueness, pop mechanics.
-3. `test_hand_evaluator_royal_flush`: Straight flush & royal flush ranking.
-4. `test_hand_evaluator_wheel_straight`: Ace-low (A-2-3-4-5) wheel straight vs 6-high straight.
-5. `test_hand_evaluator_two_pair_kickers`: Exact kicker tie-breakers for two pairs.
-6. `test_hand_evaluator_quads_over_full_house`: Quad 8s beating Aces-full of Kings.
-7. `test_side_pots_calculation`: 3-way all-in side pot tier computation.
-8. `test_game_uncontested_fold`: Immediate pot award when opponents fold preflop.
-9. `test_game_full_hand_to_showdown`: Complete preflop, flop, turn, river, and showdown progression.
-10. `test_chip_conservation`: Strict chip conservation check across all players and pot.
-11. `test_uncalled_bet_refund`: Automatic refund of uncalled bets facing short all-ins.
-12. `test_equity_pocket_aces_vs_random`: Monte Carlo equity validation (AA > 80%).
-13. `test_equity_72_offsuit_lower`: 72o low win rate verification.
-14. `test_all_personalities_generate_legal_actions`: Validation that all 6 bot types generate legal actions and explanations.
-15. `test_tournament_blind_progression`: Automatic blind increases on schedule.
-16. `test_tournament_player_elimination`: Knockout detection and rank attribution.
-17. `test_team_manager_assignment_and_scores`: Multi-team chip aggregation.
-18. `test_health`: API readiness.
-19. `test_create_and_list_rooms`: REST room creation and discovery.
-20. `test_challenges_flow`: Puzzle retrieval and validation.
+- `test_engine.py` & `test_comprehensive_rules.py`: All 10 hand rankings & strict ordering, wheel vs 6-high straight, kickers & split pots, multi-way all-in side pots & uncalled bet refunds, short all-in full-raise reopening rule, clockwise dealer/blind rotation across eliminations, invalid action rejection, and mid-turn disconnection handling.
+- `test_ai.py`: Monte Carlo equity checks and legal action/rationale generation across all 5 AI personalities (`beginner`, `conservative`, `balanced`, `aggressive`, `tactical`).
+- `test_turn_timer.py`: Automatic server fold on unresponsive turns and timer cancellation on timely player action.
+- `test_auth.py` & `test_api.py`: Password hashing, registration/login, guest login, free-chip claims, LAN network discovery, room creation/listing, and challenges.
+- `test_full_e2e_journey.py`: Virtual chip economy integrity (buy-in, rebuy cap, cash-out, no negative balances), WebSocket token verification, hidden card protection, multi-hand lifecycle, and persisted stats/hand history/transaction ledger.
+- `test_tournament.py`: Blind schedule escalation, eliminations, and team scoring.
 
 ---
 

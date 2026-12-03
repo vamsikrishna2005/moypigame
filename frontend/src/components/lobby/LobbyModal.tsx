@@ -17,7 +17,7 @@ export const LobbyModal: React.FC<LobbyModalProps> = ({
   onAddBot,
   onClose
 }) => {
-  const [selectedBotPersonality, setSelectedBotPersonality] = useState<string>('expert');
+  const [selectedBotPersonality, setSelectedBotPersonality] = useState<string>('tactical');
   const [copied, setCopied] = useState<boolean>(false);
 
   const isHost = roomState.host_id === heroId;
@@ -31,12 +31,11 @@ export const LobbyModal: React.FC<LobbyModalProps> = ({
   };
 
   const personalities = [
-    { id: 'expert', label: 'Expert (GTO / Pot Odds)', desc: 'Calculates mathematical EV and hand ranges.' },
-    { id: 'aggressive', label: 'Aggressive (Bettor / Raiser)', desc: 'Applies continuous pressure and raises often.' },
-    { id: 'bluffing', label: 'Bluffing (Deceptive)', desc: 'Bets scare cards and represents monster hands.' },
-    { id: 'defensive', label: 'Defensive (Tight Rock)', desc: 'Only enters pots with premium hands.' },
-    { id: 'casual', label: 'Casual (Straightforward)', desc: 'Standard ABC poker based on face value.' },
-    { id: 'beginner', label: 'Beginner (Novice)', desc: 'Passive, calls small bets, folds to aggression.' },
+    { id: 'tactical', label: 'Tactical Pro (Position & Pot Odds)', desc: 'Evaluates position, SPR, and EV.' },
+    { id: 'aggressive', label: 'Aggressive (High Pressure)', desc: 'Raises frequently and applies fold equity.' },
+    { id: 'balanced', label: 'Balanced (Mixed Strategy)', desc: 'Mixes value bets with positional bluffs.' },
+    { id: 'conservative', label: 'Conservative (Tight Selector)', desc: 'Plays strong starting hands and protects chips.' },
+    { id: 'beginner', label: 'Beginner (Simple Play)', desc: 'Straightforward calling and cautious folding.' },
   ];
 
   return (

@@ -6,10 +6,11 @@ import { Target, CheckCircle2, XCircle, ArrowRight, RefreshCw, Trophy } from 'lu
 import { sound } from '../../sound/audioSynth';
 
 interface ChallengeViewProps {
+  authToken?: string | null;
   onBackToGame: () => void;
 }
 
-export const ChallengeView: React.FC<ChallengeViewProps> = ({ onBackToGame }) => {
+export const ChallengeView: React.FC<ChallengeViewProps> = ({ authToken, onBackToGame }) => {
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [currentIdx, setCurrentIdx] = useState<number>(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -35,7 +36,10 @@ export const ChallengeView: React.FC<ChallengeViewProps> = ({ onBackToGame }) =>
 
     fetch('/api/challenges/verify', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
       body: JSON.stringify({
         challenge_id: currentChallenge.id,
         selected_option_id: optId

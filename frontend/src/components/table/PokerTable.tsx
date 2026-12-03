@@ -11,7 +11,12 @@ interface PokerTableProps {
   heroId: string;
   onTakeSeat: (seatIdx: number) => void;
   onNextHand: () => void;
+  onRebuy?: () => void;
+  canRebuy?: boolean;
   maxSeats?: number;
+  disconnectedPlayerIds?: string[];
+  turnSecondsLeft?: number | null;
+  turnTimeoutSeconds?: number;
 }
 
 export const PokerTable: React.FC<PokerTableProps> = ({
@@ -19,7 +24,12 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   heroId,
   onTakeSeat,
   onNextHand,
-  maxSeats = 6
+  onRebuy,
+  canRebuy = false,
+  maxSeats = 6,
+  disconnectedPlayerIds = [],
+  turnSecondsLeft = null,
+  turnTimeoutSeconds = 25
 }) => {
   const isHandOver = gameState.street === 'completed';
   const summary = gameState.hand_summary;
@@ -81,11 +91,25 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
           {/* Center Table Area: Pots & Community Cards */}
           <div className="relative z-10 flex flex-col items-center gap-3">
-            {/* Main Pot Display */}
+            {/* Main Pot & Side Pot Display */}
             {gameState.pot_total > 0 && (
-              <div className="bg-slate-950/80 border border-yellow-500/40 rounded-full px-4 py-1 shadow-lg flex items-center gap-2 backdrop-blur-md">
-                <span className="text-[11px] font-bold text-yellow-400 uppercase tracking-wider">Total Pot:</span>
-                <ChipStack amount={gameState.pot_total} showAmount={true} />
+              <div className="flex flex-col items-center gap-1">
+                <div className="bg-slate-950/90 border border-amber-500/40 rounded-full px-4 py-1 shadow-lg flex items-center gap-2 backdrop-blur-md">
+                  <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Total Pot:</span>
+                  <ChipStack amount={gameState.pot_total} showAmount={true} />
+                </div>
+                {gameState.pots && gameState.pots.length > 1 && (
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {gameState.pots.map((pot, idx) => (
+                      <span
+                        key={idx}
+                        className="text-[10px] font-mono font-bold bg-slate-950/85 border border-slate-700 text-slate-200 px-2 py-0.5 rounded-full"
+                      >
+                        {pot.name}: ${pot.amount.toLocaleString()}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -116,9 +140,16 @@ export const PokerTable: React.FC<PokerTableProps> = ({
               })}
             </div>
 
-            {/* Street Indicator Badge */}
-            <div className="px-3 py-0.5 rounded-full bg-slate-900/60 border border-slate-700 text-[10px] font-bold uppercase tracking-widest text-emerald-300">
-              Street: {gameState.street} • Blinds: ${gameState.small_blind}/${gameState.big_blind}
+            {/* Street Indicator & Hero Best Made Hand Badge */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="px-3 py-0.5 rounded-full bg-slate-950/80 border border-slate-700 text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+                Hand #{gameState.hand_number} • {gameState.street} • Blinds ${gameState.small_blind}/${gameState.big_blind}
+              </div>
+              {gameState.hero_hand_description && (
+                <div className="px-3 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/40 text-[10px] font-bold text-amber-200">
+                  Your Hand: {gameState.hero_hand_description}
+                </div>
+              )}
             </div>
           </div>
 
@@ -128,15 +159,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
             const player = playersBySeat.get(seatIdx);
             const isHero = player ? player.id === heroId : false;
             const isActor = player ? player.id === gameState.current_actor_id : false;
-            const isDealer = gameState.button_idx === seatIdx;
+            const isDisconnected = player ? disconnectedPlayerIds.includes(player.id) : false;
 
-            // SB and BB indicators
-            const activeSeats = gameState.players.map(p => p.seat_number);
-            const btnIdxInActive = activeSeats.indexOf(gameState.button_idx);
-            const sbSeat = activeSeats[(btnIdxInActive + 1) % activeSeats.length];
-            const bbSeat = activeSeats[(btnIdxInActive + 2) % activeSeats.length];
-            const isSB = seatIdx === sbSeat;
-            const isBB = seatIdx === bbSeat;
+            const isDealer = player ? (gameState.dealer_player_id ? player.id === gameState.dealer_player_id : gameState.button_idx === seatIdx) : false;
+            const isSB = player ? player.id === gameState.sb_player_id : false;
+            const isBB = player ? player.id === gameState.bb_player_id : false;
 
             return (
               <div
@@ -152,7 +179,10 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   isDealer={isDealer}
                   isSmallBlind={isSB}
                   isBigBlind={isBB}
+                  isDisconnected={isDisconnected}
                   winningCards={winningCards}
+                  turnSecondsLeft={isActor ? turnSecondsLeft : null}
+                  turnTimeoutSeconds={turnTimeoutSeconds}
                   onTakeSeat={() => onTakeSeat(seatIdx)}
                 />
               </div>
@@ -190,13 +220,23 @@ export const PokerTable: React.FC<PokerTableProps> = ({
               ))}
             </div>
 
-            <button
-              onClick={onNextHand}
-              className="w-full mt-2 py-3 bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-slate-950 font-black rounded-xl text-sm uppercase tracking-wider shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2"
-            >
-              <Sparkles className="w-4 h-4" />
-              Next Hand
-            </button>
+            <div className="flex gap-2 w-full mt-2">
+              {canRebuy && onRebuy && (
+                <button
+                  onClick={onRebuy}
+                  className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow transition cursor-pointer"
+                >
+                  Rebuy Chips
+                </button>
+              )}
+              <button
+                onClick={onNextHand}
+                className="flex-1 py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl text-sm uppercase tracking-wider shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                Next Hand
+              </button>
+            </div>
           </div>
         </div>
       )}

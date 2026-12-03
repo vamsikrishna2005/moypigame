@@ -4,13 +4,16 @@ import { PokerTable } from './components/table/PokerTable';
 import { ActionControls } from './components/controls/ActionControls';
 import { PokerTutor } from './components/tutor/PokerTutor';
 import { LobbyModal } from './components/lobby/LobbyModal';
+import { GameSelectScreen, GameLaunchOptions } from './components/lobby/GameSelectScreen';
 import { ChallengeView } from './components/challenges/ChallengeView';
 import { StatsModal } from './components/stats/StatsModal';
 import { HandHistoryModal } from './components/history/HandHistoryModal';
 import { TournamentClock } from './components/tournament/TournamentClock';
 import { TeamScoreboard } from './components/team/TeamScoreboard';
 import { AuthModal } from './components/auth/AuthModal';
+import { LoginPage, AuthUser } from './components/auth/LoginPage';
 import { DeviceInviteModal } from './components/network/DeviceInviteModal';
+import { TasksModal } from './components/tasks/TasksModal';
 import { sound } from './sound/audioSynth';
 import {
   Volume2,
@@ -22,52 +25,54 @@ import {
   PlusCircle,
   LogIn,
   Crown,
-  Play,
-  Sparkles,
   Smartphone,
   LogOut,
   Coins,
-  MessageSquare
+  MessageSquare,
+  ArrowLeft,
+  Clock,
+  Gift,
 } from 'lucide-react';
 
-interface AuthUser {
-  id: string;
-  username: string;
-  avatar: string;
-  chips: number;
-}
+type ScreenState = 'login' | 'select_game' | 'table' | 'challenges';
 
 export const App: React.FC = () => {
-  // Authentication & Profile State
-  const [authToken, setAuthToken] = useState<string | null>(() => {
+  // Check if room code was passed via URL e.g. ?room=XYZ123
+  const [invitedRoomCode] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    return roomParam ? roomParam.trim().toUpperCase() : null;
+  });
+
+  // Always show Login Page first on launch!
+  const [screen, setScreen] = useState<ScreenState>('login');
+
+  // Saved session from localStorage (optional 1-click resume inside LoginPage)
+  const [savedToken, setSavedToken] = useState<string | null>(() => {
     return localStorage.getItem('poker_auth_token') || null;
   });
 
-  const [currentUser, setCurrentUser] = useState<AuthUser>(() => {
+  const [savedUser, setSavedUser] = useState<AuthUser | null>(() => {
     const saved = localStorage.getItem('poker_auth_user');
     if (saved) {
       try {
         return JSON.parse(saved);
       } catch (e) {}
     }
-    const guestId = `guest_${Math.random().toString(36).substring(2, 8)}`;
-    const guestName = `Player_${guestId.substring(6).toUpperCase()}`;
-    return {
-      id: guestId,
-      username: guestName,
-      avatar: 'avatar_shark',
-      chips: 5000,
-    };
+    return null;
   });
 
+  // Active authenticated player
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+
+  // Modals
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
   const [showDeviceModal, setShowDeviceModal] = useState<boolean>(false);
-
-  // Navigation & Modals
-  const [activeView, setActiveView] = useState<'table' | 'challenges'>('table');
   const [showLobbyModal, setShowLobbyModal] = useState<boolean>(false);
   const [showStatsModal, setShowStatsModal] = useState<boolean>(false);
   const [showHistoryModal, setShowHistoryModal] = useState<boolean>(false);
+  const [showTasksModal, setShowTasksModal] = useState<boolean>(false);
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [showJoinModal, setShowJoinModal] = useState<boolean>(false);
 
@@ -75,26 +80,33 @@ export const App: React.FC = () => {
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // Room & WebSocket
-  const [roomCode, setRoomCode] = useState<string | null>(() => {
-    // Check if room code was passed via URL e.g. ?room=XYZ123
-    const params = new URLSearchParams(window.location.search);
-    const roomParam = params.get('room');
-    return roomParam ? roomParam.trim().toUpperCase() : null;
-  });
-
+  const [roomCode, setRoomCode] = useState<string | null>(null);
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [joinCodeInput, setJoinCodeInput] = useState<string>('');
   const [newRoomMode, setNewRoomMode] = useState<string>('computer');
+  const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [timeoutToast, setTimeoutToast] = useState<string | null>(null);
   const [chatToast, setChatToast] = useState<{ sender: string; text: string } | null>(null);
+
+  // Live Turn Countdown state (computed via server clock delta to avoid client clock skew)
+  const [turnSecondsLeft, setTurnSecondsLeft] = useState<number | null>(null);
+  const timerAnchorRef = useRef<{ remainingAtReceipt: number; receivedAtMs: number } | null>(null);
+
+  // Pending bots & auto-start config when creating a single-player / AI room
+  const pendingAutoSetupRef = useRef<{
+    bots: string[];
+    autoStart: boolean;
+    openLobby: boolean;
+  } | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
 
-  // Auto-verify token on mount if present
+  // Validate saved token in background so LoginPage quick-resume shows live chip balance
   useEffect(() => {
-    if (authToken) {
+    if (savedToken) {
       fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${authToken}` },
+        headers: { Authorization: `Bearer ${savedToken}` },
       })
         .then((res) => {
           if (res.ok) return res.json();
@@ -102,44 +114,109 @@ export const App: React.FC = () => {
         })
         .then((data) => {
           if (data.user) {
-            setCurrentUser(data.user);
+            setSavedUser(data.user);
             localStorage.setItem('poker_auth_user', JSON.stringify(data.user));
           }
         })
         .catch(() => {
-          // Token expired or invalid, keep current user
+          localStorage.removeItem('poker_auth_token');
+          localStorage.removeItem('poker_auth_user');
+          setSavedToken(null);
+          setSavedUser(null);
         });
     }
-  }, [authToken]);
+  }, [savedToken]);
 
-  // Connect WebSocket when roomCode or currentUser changes
+  // Live 250ms countdown ticker
   useEffect(() => {
-    if (!roomCode) return;
+    const interval = setInterval(() => {
+      if (!timerAnchorRef.current) {
+        setTurnSecondsLeft(null);
+        return;
+      }
+      const elapsedSec = (Date.now() - timerAnchorRef.current.receivedAtMs) / 1000;
+      const left = Math.max(0, timerAnchorRef.current.remainingAtReceipt - elapsedSec);
+      setTurnSecondsLeft(left);
+    }, 250);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // Connect WebSocket when roomCode and currentUser are set
+  useEffect(() => {
+    if (!roomCode || !currentUser) return;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
-    const wsUrl = `${protocol}//${host}/ws/${roomCode}/${currentUser.id}`;
+    const tokenQuery = authToken ? `?token=${encodeURIComponent(authToken)}` : '';
+    const wsUrl = `${protocol}//${host}/ws/${roomCode}/${currentUser.id}${tokenQuery}`;
 
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onopen = () => {
-      // Auto-join seat with logged-in user profile & avatar
       ws.send(
         JSON.stringify({
           type: 'join_seat',
           name: currentUser.username,
           avatar: currentUser.avatar,
-          chips: currentUser.chips,
         })
       );
+
+      const pending = pendingAutoSetupRef.current;
+      if (pending) {
+        pendingAutoSetupRef.current = null;
+        pending.bots.forEach((personality) => {
+          ws.send(JSON.stringify({ type: 'add_bot', personality }));
+        });
+        if (pending.autoStart) {
+          setTimeout(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'start_game' }));
+            }
+          }, 300);
+        }
+        if (pending.openLobby) {
+          setShowLobbyModal(true);
+        }
+      }
     };
 
     ws.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data);
         if (payload.type === 'table_update') {
-          setRoomState(payload.data);
+          const nextState: RoomState = payload.data;
+          setRoomState(nextState);
+
+          if (
+            nextState.turn_deadline !== null &&
+            nextState.turn_deadline !== undefined &&
+            nextState.server_time !== undefined &&
+            nextState.game_state.current_actor_id
+          ) {
+            const remaining = Math.max(0, nextState.turn_deadline - nextState.server_time);
+            timerAnchorRef.current = {
+              remainingAtReceipt: remaining,
+              receivedAtMs: Date.now(),
+            };
+            setTurnSecondsLeft(remaining);
+          } else {
+            timerAnchorRef.current = null;
+            setTurnSecondsLeft(null);
+          }
+        } else if (payload.type === 'wallet_sync') {
+          setCurrentUser((prev) => {
+            if (!prev) return prev;
+            const updated = { ...prev, chips: payload.chips };
+            setSavedUser(updated);
+            localStorage.setItem('poker_auth_user', JSON.stringify(updated));
+            return updated;
+          });
+        } else if (payload.type === 'turn_timeout') {
+          sound.playFold();
+          setTimeoutToast(payload.message || `${payload.player_name} timed out and auto-folded.`);
+          setTimeout(() => setTimeoutToast(null), 4000);
         } else if (payload.type === 'chat_message') {
           setChatToast({ sender: payload.player_name, text: payload.message });
           setTimeout(() => setChatToast(null), 4000);
@@ -158,24 +235,30 @@ export const App: React.FC = () => {
 
     return () => {
       ws.close();
+      wsRef.current = null;
     };
-  }, [roomCode, currentUser.id, currentUser.username, currentUser.avatar]);
-
-  // Initial Auto-Start Single Player vs Computer if no room code in URL
-  useEffect(() => {
-    if (!roomCode) {
-      handleCreateRoom('computer', 'Play vs AI Opponents');
-    }
-  }, []);
+  }, [roomCode, currentUser?.id, authToken]);
 
   const handleLoginSuccess = (user: AuthUser, token: string) => {
     setCurrentUser(user);
     setAuthToken(token);
+    setSavedUser(user);
+    setSavedToken(token);
     localStorage.setItem('poker_auth_user', JSON.stringify(user));
     localStorage.setItem('poker_auth_token', token);
     setShowAuthModal(false);
 
-    // Refresh seat in active room
+    if (screen === 'login') {
+      if (invitedRoomCode) {
+        setRoomCode(invitedRoomCode);
+        setScreen('table');
+      } else {
+        setScreen('select_game');
+      }
+      return;
+    }
+
+    // Refresh seat if switching accounts while in an active room
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
@@ -188,22 +271,35 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'leave_table' }));
+      await new Promise((r) => setTimeout(r, 150));
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    if (authToken) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      }).catch(() => {});
+    }
+    timerAnchorRef.current = null;
+    setTurnSecondsLeft(null);
+    setRoomCode(null);
+    setRoomState(null);
+    setShowLobbyModal(false);
     localStorage.removeItem('poker_auth_user');
     localStorage.removeItem('poker_auth_token');
     setAuthToken(null);
-    const guestId = `guest_${Math.random().toString(36).substring(2, 8)}`;
-    const guestUser = {
-      id: guestId,
-      username: `Player_${guestId.substring(6).toUpperCase()}`,
-      avatar: 'avatar_shark',
-      chips: 5000,
-    };
-    setCurrentUser(guestUser);
-    localStorage.setItem('poker_auth_user', JSON.stringify(guestUser));
+    setCurrentUser(null);
+    setSavedToken(null);
+    setSavedUser(null);
+    setScreen('login');
   };
 
   const handleClaimFreeChips = async () => {
+    if (!currentUser) return;
     sound.playChip();
     if (authToken) {
       try {
@@ -219,60 +315,130 @@ export const App: React.FC = () => {
           const data = await res.json();
           const updated = { ...currentUser, chips: data.total_chips };
           setCurrentUser(updated);
+          setSavedUser(updated);
           localStorage.setItem('poker_auth_user', JSON.stringify(updated));
           return;
         }
       } catch (e) {}
     }
 
-    // Guest fallback
     const updated = { ...currentUser, chips: currentUser.chips + 2000 };
     setCurrentUser(updated);
     localStorage.setItem('poker_auth_user', JSON.stringify(updated));
   };
 
-  const handleCreateRoom = async (mode: string = 'cash', name: string = 'Poker Lounge') => {
+  const handleLaunchGame = async (options: GameLaunchOptions) => {
+    if (!currentUser || !authToken) return;
+    setCreatingRoom(true);
     try {
+      const apiGameMode =
+        options.mode === 'computer'
+          ? 'cash'
+          : options.mode === 'friends'
+          ? 'cash'
+          : options.mode;
+
       const res = await fetch('/api/rooms/create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
         body: JSON.stringify({
-          room_name: name,
+          room_name: options.roomName,
           host_id: currentUser.id,
           host_name: currentUser.username,
-          game_mode: mode === 'computer' || mode === 'practice' ? 'cash' : mode,
+          game_mode: apiGameMode,
           max_players: 6,
-          small_blind: 10,
-          big_blind: 20,
-          starting_chips: 1000,
+          small_blind: options.smallBlind,
+          big_blind: options.bigBlind,
+          starting_chips: options.startingChips,
+          min_buy_in: options.minBuyIn,
+          max_buy_in: options.maxBuyIn,
+          turn_timeout_seconds: options.turnTimeoutSeconds,
         }),
       });
+      if (!res.ok) {
+        throw new Error('Could not create room');
+      }
       const data = await res.json();
-      setRoomCode(data.room_code);
-      setShowCreateModal(false);
 
-      // If mode is computer or practice, automatically add 3-5 AI opponents and start
-      setTimeout(() => {
-        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-          if (mode === 'computer' || mode === 'practice') {
-            wsRef.current.send(JSON.stringify({ type: 'add_bot', personality: 'expert' }));
-            wsRef.current.send(JSON.stringify({ type: 'add_bot', personality: 'aggressive' }));
-            wsRef.current.send(JSON.stringify({ type: 'add_bot', personality: 'casual' }));
-            setTimeout(() => {
-              wsRef.current?.send(JSON.stringify({ type: 'start_game' }));
-            }, 600);
-          }
-        }
-      }, 700);
-    } catch (e) {
-      console.error(e);
+      if (options.mode === 'computer' || options.mode === 'practice') {
+        pendingAutoSetupRef.current = {
+          bots: ['tactical', 'aggressive', 'balanced', 'conservative', 'beginner'],
+          autoStart: true,
+          openLobby: false,
+        };
+      } else if (options.mode === 'tournament' || options.mode === 'team') {
+        pendingAutoSetupRef.current = {
+          bots: ['tactical', 'aggressive', 'balanced', 'conservative'],
+          autoStart: true,
+          openLobby: false,
+        };
+      } else {
+        // Play with Friends: open Lobby modal so host can copy room code & invite friends
+        pendingAutoSetupRef.current = {
+          bots: [],
+          autoStart: false,
+          openLobby: true,
+        };
+      }
+
+      setShowCreateModal(false);
+      setRoomCode(data.room_code);
+      setScreen('table');
+    } catch (e: any) {
+      setErrorMsg(e.message || 'Failed to launch game');
+      setTimeout(() => setErrorMsg(null), 4000);
+    } finally {
+      setCreatingRoom(false);
     }
   };
 
-  const handleJoinRoom = () => {
-    if (!joinCodeInput.trim()) return;
-    setRoomCode(joinCodeInput.trim().toUpperCase());
-    setShowJoinModal(false);
+  const handleJoinByCode = async (code: string) => {
+    const clean = code.trim().toUpperCase();
+    if (!clean || !authToken) return;
+    try {
+      const res = await fetch(`/api/rooms/${clean}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (!res.ok) {
+        setErrorMsg(`Room "${clean}" not found. Check the 6-character code.`);
+        setTimeout(() => setErrorMsg(null), 4000);
+        return;
+      }
+      setShowJoinModal(false);
+      setJoinCodeInput('');
+      setRoomCode(clean);
+      setScreen('table');
+    } catch (e) {
+      setErrorMsg('Network error joining room.');
+      setTimeout(() => setErrorMsg(null), 4000);
+    }
+  };
+
+  const handleLeaveToGameSelect = async () => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'leave_table' }));
+      await new Promise((r) => setTimeout(r, 150));
+      wsRef.current.close();
+      wsRef.current = null;
+    } else if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    timerAnchorRef.current = null;
+    setTurnSecondsLeft(null);
+    setRoomCode(null);
+    setRoomState(null);
+    setShowLobbyModal(false);
+    setScreen('select_game');
+  };
+
+  const handleRebuy = () => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    sound.playChip();
+    wsRef.current.send(JSON.stringify({ type: 'rebuy', amount: 1000 }));
   };
 
   const handleAction = (action: string, amount: number) => {
@@ -301,11 +467,6 @@ export const App: React.FC = () => {
     setIsMuted(muted);
   };
 
-  // Find Hero player and Hero cards
-  const heroPlayer = roomState?.game_state.players.find((p) => p.id === currentUser.id);
-  const heroCards: CardData[] = heroPlayer?.cards || [];
-  const isMyTurn = roomState?.game_state.current_actor_id === currentUser.id;
-
   const getAvatarEmoji = (av?: string) => {
     switch (av) {
       case 'avatar_king': return '👑';
@@ -317,12 +478,39 @@ export const App: React.FC = () => {
     }
   };
 
+  // STEP 1: Strict Login Gate — nobody enters without logging in
+  if (screen === 'login' || !currentUser || !authToken) {
+    return (
+      <LoginPage
+        onSuccess={handleLoginSuccess}
+        savedUser={savedUser}
+        savedToken={savedToken}
+        invitedRoomCode={invitedRoomCode}
+      />
+    );
+  }
+
+  const heroPlayer = roomState?.game_state.players.find((p) => p.id === currentUser.id);
+  const heroCards: CardData[] = heroPlayer?.cards || [];
+  const isMyTurn = roomState?.game_state.current_actor_id === currentUser.id;
+  const turnTimeoutSec = roomState?.turn_timeout_seconds ?? 25;
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between selection:bg-yellow-400 selection:text-slate-950 font-sans">
       {/* Top Navigation Bar */}
       <header className="bg-slate-900/90 border-b border-slate-800 px-3 sm:px-4 py-2 backdrop-blur-md flex items-center justify-between z-30 sticky top-0 shadow-lg gap-2">
-        {/* Brand */}
+        {/* Brand & Back to Game Select */}
         <div className="flex items-center gap-2.5 shrink-0">
+          {(screen === 'table' || screen === 'challenges') && (
+            <button
+              onClick={handleLeaveToGameSelect}
+              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition flex items-center gap-1 border border-slate-700 cursor-pointer"
+              title="Back to Game Selection"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Games</span>
+            </button>
+          )}
           <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-yellow-500 to-amber-600 flex items-center justify-center shadow-glow-gold border border-yellow-300">
             <Crown className="w-5 h-5 text-slate-950" />
           </div>
@@ -331,26 +519,35 @@ export const App: React.FC = () => {
               Royal Hold'em
             </h1>
             <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block">
-              Multiplayer Arena
+              {screen === 'select_game' ? 'Select Game Mode' : 'Multiplayer Arena'}
             </span>
           </div>
         </div>
 
-        {/* Center Mode Controls */}
+        {/* Center Navigation Pills */}
         <div className="hidden sm:flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
           <button
-            onClick={() => setActiveView('table')}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
-              activeView === 'table' ? 'bg-yellow-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+            onClick={handleLeaveToGameSelect}
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              screen === 'select_game' ? 'bg-yellow-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            Table
+            Select Game
           </button>
+          {roomState && (
+            <button
+              onClick={() => setScreen('table')}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                screen === 'table' ? 'bg-yellow-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Table ({roomState.room_code})
+            </button>
+          )}
           <button
-            onClick={() => setActiveView('challenges')}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
-              activeView === 'challenges' ? 'bg-yellow-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
+            onClick={() => setScreen('challenges')}
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              screen === 'challenges' ? 'bg-yellow-500 text-slate-950 shadow' : 'text-slate-400 hover:text-white'
             }`}
           >
             <Target className="w-3.5 h-3.5" />
@@ -360,7 +557,7 @@ export const App: React.FC = () => {
 
         {/* Right Nav Utilities */}
         <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* User Profile Pill & Login / Switch */}
+          {/* User Profile Pill */}
           <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 text-xs">
             <span className="text-base">{getAvatarEmoji(currentUser.avatar)}</span>
             <span className="font-bold text-slate-200 max-w-[75px] truncate hidden md:inline">
@@ -371,67 +568,71 @@ export const App: React.FC = () => {
             </span>
             <button
               onClick={handleClaimFreeChips}
-              className="p-1 hover:text-emerald-400 text-slate-400 transition ml-0.5"
+              className="p-1 hover:text-emerald-400 text-slate-400 transition ml-0.5 cursor-pointer"
               title="Claim +$2,000 Free Virtual Chips"
             >
               <Coins className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          {/* Login / Auth Button */}
+          {/* Tasks & Rewards */}
           <button
-            onClick={() => setShowAuthModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 bg-yellow-500 hover:bg-yellow-400 text-slate-950 rounded-xl text-xs font-black transition shadow"
-            title={authToken ? 'Switch User Account' : 'Sign In or Register'}
+            onClick={() => setShowTasksModal(true)}
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-emerald-50 rounded-xl text-xs font-bold transition shadow border border-emerald-500/40 cursor-pointer"
+            title="Tasks & Coin Rewards"
           >
-            <LogIn className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">{authToken ? 'Account' : 'Login'}</span>
+            <Gift className="w-3.5 h-3.5 text-amber-300" />
+            <span className="hidden sm:inline">Tasks</span>
           </button>
 
-          {/* Play on Mobile Button */}
+          {/* Multi-Mobile Button */}
           <button
             onClick={() => setShowDeviceModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 bg-cyan-700 hover:bg-cyan-600 text-cyan-100 rounded-xl text-xs font-bold transition shadow border border-cyan-500/40"
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-cyan-700 hover:bg-cyan-600 text-cyan-100 rounded-xl text-xs font-bold transition shadow border border-cyan-500/40 cursor-pointer"
             title="Play from Different Mobiles (Wi-Fi Sync)"
           >
             <Smartphone className="w-3.5 h-3.5 text-cyan-300" />
             <span className="hidden sm:inline">Multi-Mobile</span>
           </button>
 
-          {/* Quick Room Code Pill */}
-          {roomState && (
+          {/* Room Lobby Pill */}
+          {roomState && screen === 'table' && (
             <button
               onClick={() => setShowLobbyModal(true)}
-              className="hidden lg:flex items-center gap-1.5 bg-slate-800/80 hover:bg-slate-700 px-2.5 py-1 rounded-xl border border-slate-700 text-xs font-bold transition"
+              className="hidden lg:flex items-center gap-1.5 bg-slate-800/80 hover:bg-slate-700 px-2.5 py-1 rounded-xl border border-slate-700 text-xs font-bold transition cursor-pointer"
             >
               <Users className="w-3.5 h-3.5 text-emerald-400" />
               <span>Room: {roomState.room_code}</span>
             </button>
           )}
 
-          {/* New / Join Table */}
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="p-1.5 sm:px-2.5 sm:py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow flex items-center gap-1"
-            title="Create New Table"
-          >
-            <PlusCircle className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">New Table</span>
-          </button>
+          {/* New / Join Quick Actions on Table */}
+          {screen === 'table' && (
+            <>
+              <button
+                onClick={() => setShowCreateModal(true)}
+                className="p-1.5 sm:px-2.5 sm:py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow flex items-center gap-1 cursor-pointer"
+                title="Create New Table"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">New</span>
+              </button>
 
-          <button
-            onClick={() => setShowJoinModal(true)}
-            className="p-1.5 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition border border-slate-700 flex items-center gap-1"
-            title="Join Table with Code"
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Join</span>
-          </button>
+              <button
+                onClick={() => setShowJoinModal(true)}
+                className="p-1.5 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition border border-slate-700 flex items-center gap-1 cursor-pointer"
+                title="Join Table with Code"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Join</span>
+              </button>
+            </>
+          )}
 
           {/* Career Stats */}
           <button
             onClick={() => setShowStatsModal(true)}
-            className="p-1.5 sm:p-2 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-xl transition"
+            className="p-1.5 sm:p-2 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-xl transition cursor-pointer"
             title="Career Stats & Achievements"
           >
             <BarChart3 className="w-4 h-4" />
@@ -440,7 +641,7 @@ export const App: React.FC = () => {
           {/* Hand History */}
           <button
             onClick={() => setShowHistoryModal(true)}
-            className="p-1.5 sm:p-2 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-xl transition"
+            className="p-1.5 sm:p-2 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-xl transition cursor-pointer"
             title="Hand History"
           >
             <History className="w-4 h-4" />
@@ -449,18 +650,36 @@ export const App: React.FC = () => {
           {/* Sound Toggle */}
           <button
             onClick={toggleSound}
-            className="p-1.5 sm:p-2 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-xl transition"
+            className="p-1.5 sm:p-2 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-xl transition cursor-pointer"
             title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
           >
             {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+          </button>
+
+          {/* Switch Account / Logout */}
+          <button
+            onClick={handleLogout}
+            className="p-1.5 sm:px-2.5 sm:py-1.5 bg-slate-800 hover:bg-red-950/70 text-slate-300 hover:text-red-300 rounded-xl text-xs font-bold transition border border-slate-700 flex items-center gap-1 cursor-pointer"
+            title="Log Out (Return to Login Page)"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Logout</span>
           </button>
         </div>
       </header>
 
       {/* Error Toast */}
       {errorMsg && (
-        <div className="fixed top-14 left-1/2 transform -translate-x-1/2 z-50 bg-red-600 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xl animate-bounce">
+        <div className="fixed top-14 left-1/2 transform -translate-x-1/2 z-50 bg-rose-600 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xl border border-rose-400">
           {errorMsg}
+        </div>
+      )}
+
+      {/* Turn Timeout Auto-Fold Toast */}
+      {timeoutToast && (
+        <div className="fixed top-14 left-1/2 transform -translate-x-1/2 z-50 bg-amber-600 text-slate-950 font-black text-xs py-2 px-4 rounded-xl shadow-xl flex items-center gap-2 border border-amber-300">
+          <Clock className="w-4 h-4" />
+          <span>{timeoutToast}</span>
         </div>
       )}
 
@@ -476,70 +695,99 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col justify-between max-w-7xl w-full mx-auto p-2 sm:p-4 gap-3">
-        {activeView === 'challenges' ? (
-          <ChallengeView onBackToGame={() => setActiveView('table')} />
-        ) : (
-          roomState && (
-            <>
-              {/* Optional Tournament Clock or Team Scoreboard */}
-              {roomState.tournament_state && (
-                <TournamentClock tournament={roomState.tournament_state} />
-              )}
-              {roomState.team_scores && (
-                <TeamScoreboard teams={roomState.team_scores} />
-              )}
+        {screen === 'select_game' && (
+          <GameSelectScreen
+            user={currentUser}
+            authToken={authToken}
+            onSelectMode={handleLaunchGame}
+            onJoinByCode={handleJoinByCode}
+            onOpenChallenges={() => setScreen('challenges')}
+            onOpenMultiMobile={() => setShowDeviceModal(true)}
+            onOpenStats={() => setShowStatsModal(true)}
+            onOpenHistory={() => setShowHistoryModal(true)}
+            onOpenTasks={() => setShowTasksModal(true)}
+            loadingRoom={creatingRoom}
+          />
+        )}
 
-              {/* Central Poker Table */}
-              <div className="flex-1 flex items-center justify-center">
-                <PokerTable
+        {screen === 'challenges' && (
+          <ChallengeView authToken={authToken} onBackToGame={handleLeaveToGameSelect} />
+        )}
+
+        {screen === 'table' && !roomState && (
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-slate-400">
+            <div className="w-10 h-10 border-4 border-yellow-500 border-t-transparent rounded-full animate-spin" />
+            <span className="text-sm font-semibold">Connecting to Poker Table {roomCode}...</span>
+          </div>
+        )}
+
+        {screen === 'table' && roomState && (
+          <>
+            {roomState.tournament_state && (
+              <TournamentClock tournament={roomState.tournament_state} />
+            )}
+            {roomState.team_scores && (
+              <TeamScoreboard teams={roomState.team_scores} />
+            )}
+
+            {/* Central Poker Table */}
+            <div className="flex-1 flex items-center justify-center">
+              <PokerTable
+                gameState={roomState.game_state}
+                heroId={currentUser.id}
+                maxSeats={roomState.max_players}
+                disconnectedPlayerIds={roomState.disconnected_player_ids || []}
+                turnSecondsLeft={turnSecondsLeft}
+                turnTimeoutSeconds={turnTimeoutSec}
+                canRebuy={
+                  roomState.game_mode !== 'tournament' &&
+                  (heroPlayer?.chips ?? 0) < (roomState.big_blind ?? 20) &&
+                  currentUser.chips >= 100
+                }
+                onRebuy={handleRebuy}
+                onTakeSeat={() => {
+                  wsRef.current?.send(
+                    JSON.stringify({
+                      type: 'join_seat',
+                      name: currentUser.username,
+                      avatar: currentUser.avatar,
+                    })
+                  );
+                }}
+                onNextHand={handleNextHand}
+              />
+            </div>
+
+            {/* Bottom Control Bar & Tutor System */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-end">
+              <div className="lg:col-span-1">
+                <PokerTutor
                   gameState={roomState.game_state}
-                  heroId={currentUser.id}
-                  maxSeats={roomState.max_players}
-                  onTakeSeat={(seatIdx) => {
-                    wsRef.current?.send(
-                      JSON.stringify({
-                        type: 'join_seat',
-                        name: currentUser.username,
-                        avatar: currentUser.avatar,
-                        chips: currentUser.chips,
-                      })
-                    );
-                  }}
-                  onNextHand={handleNextHand}
+                  heroCards={heroCards}
+                  lastAiExplanation={roomState.last_ai_explanation}
                 />
               </div>
 
-              {/* Bottom Control Bar & Tutor System */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-end">
-                {/* Poker Coach / Pot Odds / Tutor */}
-                <div className="lg:col-span-1">
-                  <PokerTutor
-                    gameState={roomState.game_state}
-                    heroCards={heroCards}
-                    lastAiExplanation={roomState.last_ai_explanation}
-                  />
-                </div>
-
-                {/* Player Action Controls */}
-                <div className="lg:col-span-2">
-                  <ActionControls
-                    legalActions={roomState.game_state.legal_actions}
-                    onAction={handleAction}
-                    isMyTurn={isMyTurn}
-                  />
-                </div>
+              <div className="lg:col-span-2">
+                <ActionControls
+                  legalActions={roomState.game_state.legal_actions}
+                  onAction={handleAction}
+                  isMyTurn={isMyTurn}
+                  turnSecondsLeft={turnSecondsLeft}
+                  turnTimeoutSeconds={turnTimeoutSec}
+                />
               </div>
-            </>
-          )
+            </div>
+          </>
         )}
       </main>
 
       {/* Footer */}
-      <footer className="text-center py-2 text-[11px] text-slate-500 border-t border-slate-900 bg-slate-950 flex items-center justify-center gap-3">
-        <span>Royal Hold'em • Virtual Chips Only (No Real Money Gambling) • 100% Server Authoritative</span>
+      <footer className="text-center py-2 text-[11px] text-slate-500 border-t border-slate-900 bg-slate-950 flex flex-wrap items-center justify-center gap-3 px-2">
+        <span>Royal Hold'em • Virtual Chips Only • Server Turn Timer ({turnTimeoutSec}s Auto-Fold)</span>
         <button
           onClick={() => setShowDeviceModal(true)}
-          className="text-cyan-400 hover:underline font-semibold"
+          className="text-cyan-400 hover:underline font-semibold cursor-pointer"
         >
           📱 Play on Different Mobiles
         </button>
@@ -578,7 +826,23 @@ export const App: React.FC = () => {
         <HandHistoryModal userId={currentUser.id} onClose={() => setShowHistoryModal(false)} />
       )}
 
-      {/* Create Table Modal */}
+      {showTasksModal && authToken && (
+        <TasksModal
+          authToken={authToken}
+          onCoinsUpdated={(newCoins) => {
+            setCurrentUser((prev) => {
+              if (!prev) return prev;
+              const updated = { ...prev, chips: newCoins };
+              setSavedUser(updated);
+              localStorage.setItem('poker_auth_user', JSON.stringify(updated));
+              return updated;
+            });
+          }}
+          onClose={() => setShowTasksModal(false)}
+        />
+      )}
+
+      {/* Quick Create Table Modal from inside Table view */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-6 shadow-2xl flex flex-col gap-4">
@@ -598,7 +862,7 @@ export const App: React.FC = () => {
                     <button
                       key={m.id}
                       onClick={() => setNewRoomMode(m.id)}
-                      className={`p-2.5 rounded-xl border transition ${
+                      className={`p-2.5 rounded-xl border transition cursor-pointer ${
                         newRoomMode === m.id
                           ? 'bg-yellow-500 text-slate-950 border-yellow-400 shadow'
                           : 'bg-slate-800 text-slate-300 border-slate-700'
@@ -614,13 +878,24 @@ export const App: React.FC = () => {
             <div className="flex gap-2 pt-2">
               <button
                 onClick={() => setShowCreateModal(false)}
-                className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs transition"
+                className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
-                onClick={() => handleCreateRoom(newRoomMode, `${newRoomMode.toUpperCase()} Table`)}
-                className="flex-1 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-black rounded-xl text-xs transition"
+                onClick={() =>
+                  handleLaunchGame({
+                    mode: newRoomMode as GameLaunchOptions['mode'],
+                    roomName: `${newRoomMode.toUpperCase()} Table`,
+                    turnTimeoutSeconds: 25,
+                    smallBlind: 10,
+                    bigBlind: 20,
+                    startingChips: 1000,
+                    minBuyIn: 200,
+                    maxBuyIn: 5000,
+                  })
+                }
+                className="flex-1 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-black rounded-xl text-xs transition cursor-pointer"
               >
                 Create & Join
               </button>
@@ -650,13 +925,13 @@ export const App: React.FC = () => {
             <div className="flex gap-2 pt-2">
               <button
                 onClick={() => setShowJoinModal(false)}
-                className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs transition"
+                className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
-                onClick={handleJoinRoom}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition shadow"
+                onClick={() => handleJoinByCode(joinCodeInput)}
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition shadow cursor-pointer"
               >
                 Join Room
               </button>
