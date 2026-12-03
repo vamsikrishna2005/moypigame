@@ -27,5 +27,5 @@ COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
 EXPOSE 8000
 
-# Automatically binds to cloud provider PORT (e.g. Render, Railway, Fly.io) or defaults to 8000
-CMD ["sh", "-c", "uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port ${PORT:-8000}"]
+# Automatically binds to cloud provider PORT (e.g. Render, Koyeb, Railway, Fly.io) or defaults to 8000
+CMD ["sh", "-c", "uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips '*'"]
