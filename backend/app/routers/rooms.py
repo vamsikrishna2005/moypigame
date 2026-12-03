@@ -126,17 +126,19 @@ def get_room(room_code: str, current_user: User = Depends(get_current_user)):
 
 
 @router.post("/{room_code}/add_bot")
-def add_bot_to_room(room_code: str, req: AddBotRequest, current_user: User = Depends(get_current_user)):
+async def add_bot_to_room(room_code: str, req: AddBotRequest, current_user: User = Depends(get_current_user)):
     code = room_code.upper()
     room = manager.rooms.get(code)
     if not room or room.is_closed:
         raise HTTPException(status_code=404, detail="Room not found")
     if room.host_id != current_user.id:
         raise HTTPException(status_code=403, detail="Only the room host can add bots.")
-    if len(room.game.players) >= room.max_players:
-        raise HTTPException(status_code=400, detail="Table is already full.")
-    bot = room.add_bot_player(personality=req.personality, seat_number=req.seat_number)
-    manager.sync_room_in_db(room)
+    async with room.get_lock():
+        if len(room.game.players) >= room.max_players:
+            raise HTTPException(status_code=400, detail="Table is already full.")
+        bot = room.add_bot_player(personality=req.personality, seat_number=req.seat_number)
+        manager.sync_room_in_db(room)
+        await manager.broadcast_room_state(code)
     return {"status": "ok", "bot": bot.to_dict()}
 
 

@@ -22,7 +22,7 @@ export const LobbyModal: React.FC<LobbyModalProps> = ({
 
   const isHost = roomState.host_id === heroId;
   const players = roomState.game_state.players;
-  const canStart = players.length >= 2;
+  const canStart = roomState.can_start ?? players.length >= 2;
 
   const copyCode = () => {
     navigator.clipboard.writeText(roomState.room_code);
@@ -39,19 +39,19 @@ export const LobbyModal: React.FC<LobbyModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-xl w-full p-6 shadow-2xl flex flex-col gap-5">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl flex flex-col gap-4 sm:gap-5">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+          <div className="min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-yellow-400">
               {roomState.game_mode.toUpperCase()} MODE
             </span>
-            <h2 className="text-xl font-black text-white">{roomState.room_name}</h2>
+            <h2 className="text-lg sm:text-xl font-black text-white truncate">{roomState.room_name}</h2>
           </div>
 
           {/* Shareable Room Code */}
-          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800">
+          <div className="flex items-center gap-2 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800 shrink-0">
             <span className="text-xs text-slate-400">Room Code:</span>
             <span className="font-mono font-black text-yellow-400 text-base tracking-wider">
               {roomState.room_code}
@@ -100,8 +100,8 @@ export const LobbyModal: React.FC<LobbyModalProps> = ({
           </div>
         </div>
 
-        {/* Add Computer Opponent */}
-        {players.length < roomState.max_players && (
+        {/* Add Computer Opponent (Host Only) */}
+        {isHost && players.length < roomState.max_players && (
           <div className="bg-slate-950/60 p-3 rounded-2xl border border-slate-800 flex flex-col gap-2">
             <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
               <Bot className="w-4 h-4 text-cyan-400" />

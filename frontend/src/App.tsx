@@ -87,6 +87,7 @@ export const App: React.FC = () => {
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
   const creatingRoomRef = useRef<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionResetKey, setActionResetKey] = useState<number>(0);
   const [timeoutToast, setTimeoutToast] = useState<string | null>(null);
   const [infoToast, setInfoToast] = useState<string | null>(null);
   const [chatToast, setChatToast] = useState<{ sender: string; text: string } | null>(null);
@@ -263,6 +264,7 @@ export const App: React.FC = () => {
           setChatToast({ sender: payload.player_name, text: payload.message });
           setTimeout(() => setChatToast(null), 4000);
         } else if (payload.type === 'error') {
+          setActionResetKey((k) => k + 1);
           setErrorMsg(payload.message);
           setTimeout(() => setErrorMsg(null), 4000);
         }
@@ -559,9 +561,9 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between selection:bg-yellow-400 selection:text-slate-950 font-sans">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col justify-between selection:bg-yellow-400 selection:text-slate-950 font-sans">
       {/* Top Navigation Bar */}
-      <header className="bg-slate-900/95 border-b border-slate-800 px-2.5 sm:px-4 py-2 backdrop-blur-md flex items-center justify-between z-30 sticky top-0 shadow-lg gap-1.5 sm:gap-2 overflow-x-auto">
+      <header className="w-full max-w-full bg-slate-900/95 border-b border-slate-800 px-2 sm:px-4 py-1.5 sm:py-2 backdrop-blur-md flex flex-wrap items-center justify-between z-30 sticky top-0 shadow-lg gap-1.5 sm:gap-2">
         {/* Brand & Back to Game Select */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {(screen === 'table' || screen === 'challenges') && (
@@ -588,7 +590,7 @@ export const App: React.FC = () => {
         </div>
 
         {/* Center Navigation Pills */}
-        <div className="hidden sm:flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+        <div className="hidden lg:flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
           <button
             onClick={handleLeaveToGameSelect}
             className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
@@ -619,7 +621,7 @@ export const App: React.FC = () => {
         </div>
 
         {/* Right Nav Utilities */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-1 sm:gap-1.5 min-w-0">
           {/* User Profile Pill */}
           <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 text-xs">
             <span className="text-base">{getAvatarEmoji(currentUser.avatar)}</span>
@@ -780,7 +782,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col justify-between max-w-7xl w-full mx-auto p-2 sm:p-4 gap-3">
+      <main className="flex-1 flex flex-col justify-between max-w-7xl w-full min-w-0 mx-auto p-2 sm:p-4 gap-3">
         {screen === 'select_game' && (
           <GameSelectScreen
             user={currentUser}
@@ -866,6 +868,7 @@ export const App: React.FC = () => {
                   isMyTurn={isMyTurn}
                   turnSecondsLeft={turnSecondsLeft}
                   turnTimeoutSeconds={turnTimeoutSec}
+                  resetKey={actionResetKey}
                 />
               </div>
 

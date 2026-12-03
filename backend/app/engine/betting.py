@@ -119,6 +119,7 @@ class BettingStateMachine:
         all_active_player_ids: List[str]
     ) -> None:
         self.players_who_acted.add(player_id)
+        self.players_facing_action.discard(player_id)
 
         if new_player_bet > self.highest_bet:
             raise_diff = new_player_bet - self.highest_bet

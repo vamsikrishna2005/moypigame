@@ -185,6 +185,10 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, player_id: st
                                     "message": f"You joined Seat {seated_p.seat_number + 1} and will be dealt into the next hand."
                                 })
                         except ValueError as e:
+                            if player_id not in room.charged_buy_ins and room.game.get_player(player_id):
+                                room.remove_player(player_id)
+                                manager.sync_room_in_db(room)
+                                await manager.broadcast_room_state(code)
                             await websocket.send_json({"type": "error", "message": str(e)})
                             continue
                         finally:

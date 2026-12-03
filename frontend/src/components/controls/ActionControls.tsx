@@ -9,6 +9,7 @@ interface ActionControlsProps {
   isMyTurn: boolean;
   turnSecondsLeft?: number | null;
   turnTimeoutSeconds?: number;
+  resetKey?: number;
 }
 
 export const ActionControls: React.FC<ActionControlsProps> = ({
@@ -16,7 +17,8 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
   onAction,
   isMyTurn,
   turnSecondsLeft = null,
-  turnTimeoutSeconds = 25
+  turnTimeoutSeconds = 25,
+  resetKey = 0,
 }) => {
   const [raiseAmount, setRaiseAmount] = useState<number>(0);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -26,7 +28,13 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
     if (legalActions) {
       setRaiseAmount(legalActions.min_raise_total);
     }
-  }, [legalActions]);
+  }, [legalActions, resetKey]);
+
+  useEffect(() => {
+    if (!submitting) return;
+    const safety = setTimeout(() => setSubmitting(false), 1500);
+    return () => clearTimeout(safety);
+  }, [submitting]);
 
   if (!isMyTurn || !legalActions) {
     return (
@@ -53,6 +61,7 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
   const minRaise = legalActions.min_raise_total;
   const maxRaise = legalActions.max_raise_total;
   const pot = legalActions.pot_total;
+  const sliderStep = Math.max(1, Math.min(10, Math.floor(Math.max(1, maxRaise - minRaise) / 20) || 1));
 
   const submitAction = (action: string, amount: number, playSfx: () => void) => {
     if (submitting) return;
@@ -115,7 +124,7 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setRaiseAmount((prev) => Math.max(minRaise, prev - 10))}
+              onClick={() => setRaiseAmount((prev) => Math.max(minRaise, prev - sliderStep))}
               className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-base flex items-center justify-center shrink-0 cursor-pointer"
             >
               -
@@ -124,14 +133,14 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
               type="range"
               min={minRaise}
               max={maxRaise}
-              step={10}
+              step={sliderStep}
               value={raiseAmount}
               onChange={(e) => setRaiseAmount(Number(e.target.value))}
               className="w-full h-2.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-yellow-400"
             />
             <button
               type="button"
-              onClick={() => setRaiseAmount((prev) => Math.min(maxRaise, prev + 10))}
+              onClick={() => setRaiseAmount((prev) => Math.min(maxRaise, prev + sliderStep))}
               className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-base flex items-center justify-center shrink-0 cursor-pointer"
             >
               +
@@ -184,8 +193,9 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
         {/* Fold Button */}
         {canFold && (
           <button
+            disabled={submitting}
             onClick={handleFold}
-            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-red-600 to-red-800 hover:from-red-500 hover:to-red-700 text-white font-bold shadow-lg transition-transform active:scale-95 border-t border-red-400/30"
+            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-red-600 to-red-800 hover:from-red-500 hover:to-red-700 disabled:opacity-50 text-white font-bold shadow-lg transition-transform active:scale-95 border-t border-red-400/30 cursor-pointer"
           >
             <div className="flex items-center gap-1">
               <X className="w-4 h-4" />
@@ -198,8 +208,9 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
         {/* Check Button */}
         {canCheck && (
           <button
+            disabled={submitting}
             onClick={handleCheck}
-            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-blue-600 to-blue-800 hover:from-blue-500 hover:to-blue-700 text-white font-bold shadow-lg transition-transform active:scale-95 border-t border-blue-400/30"
+            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-blue-600 to-blue-800 hover:from-blue-500 hover:to-blue-700 disabled:opacity-50 text-white font-bold shadow-lg transition-transform active:scale-95 border-t border-blue-400/30 cursor-pointer"
           >
             <div className="flex items-center gap-1">
               <Check className="w-4 h-4" />
@@ -212,8 +223,9 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
         {/* Call Button */}
         {canCall && (
           <button
+            disabled={submitting}
             onClick={handleCall}
-            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-emerald-600 to-emerald-800 hover:from-emerald-500 hover:to-emerald-700 text-white font-bold shadow-lg transition-transform active:scale-95 border-t border-emerald-400/30"
+            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-emerald-600 to-emerald-800 hover:from-emerald-500 hover:to-emerald-700 disabled:opacity-50 text-white font-bold shadow-lg transition-transform active:scale-95 border-t border-emerald-400/30 cursor-pointer"
           >
             <div className="flex items-center gap-1">
               <span>Call</span>
@@ -226,8 +238,9 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
         {/* Bet or Raise Button */}
         {(canBet || canRaise) && (
           <button
+            disabled={submitting}
             onClick={handleBetOrRaise}
-            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-amber-500 to-yellow-700 hover:from-amber-400 hover:to-yellow-600 text-slate-950 font-black shadow-lg transition-transform active:scale-95 border-t border-yellow-200/50"
+            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-amber-500 to-yellow-700 hover:from-amber-400 hover:to-yellow-600 disabled:opacity-50 text-slate-950 font-black shadow-lg transition-transform active:scale-95 border-t border-yellow-200/50 cursor-pointer"
           >
             <div className="flex items-center gap-1">
               <ArrowUp className="w-4 h-4" />
@@ -241,8 +254,9 @@ export const ActionControls: React.FC<ActionControlsProps> = ({
         {/* All-In Button */}
         {canAllIn && (
           <button
+            disabled={submitting}
             onClick={handleAllIn}
-            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-purple-700 to-pink-900 hover:from-purple-600 hover:to-pink-800 text-white font-black shadow-lg transition-transform active:scale-95 border-t border-purple-300/40"
+            className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl bg-gradient-to-b from-purple-700 to-pink-900 hover:from-purple-600 hover:to-pink-800 disabled:opacity-50 text-white font-black shadow-lg transition-transform active:scale-95 border-t border-purple-300/40 cursor-pointer"
           >
             <div className="flex items-center gap-1">
               <Flame className="w-4 h-4 text-yellow-300" />

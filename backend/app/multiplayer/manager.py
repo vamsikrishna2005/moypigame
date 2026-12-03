@@ -279,6 +279,13 @@ class ConnectionManager:
                 await self.broadcast_room_state(room_code)
                 should_run_ai = True
             else:
+                if not (room.tournament and room.tournament.is_finished):
+                    room.is_started = False
+                self.sync_room_in_db(room)
+                await self.broadcast_event(room_code, {
+                    "type": "info",
+                    "message": "Waiting for at least 2 active players with chips to start the next hand."
+                })
                 await self.broadcast_room_state(room_code)
 
         if should_run_ai:

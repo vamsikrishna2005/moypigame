@@ -17,9 +17,9 @@ export const PokerCard: React.FC<PokerCardProps> = ({
   size = 'md'
 }) => {
   const sizeClasses = {
-    sm: 'w-8 h-12 sm:w-10 sm:h-14 text-[10px] sm:text-xs rounded-md',
-    md: 'w-11 h-16 sm:w-16 sm:h-24 text-xs sm:text-base rounded-lg',
-    lg: 'w-14 h-20 sm:w-20 sm:h-28 text-sm sm:text-lg rounded-xl',
+    sm: 'w-7 h-10 sm:w-9 sm:h-14 text-[9px] sm:text-xs rounded-md',
+    md: 'w-9 h-14 sm:w-14 sm:h-20 text-[11px] sm:text-sm rounded-lg',
+    lg: 'w-12 h-16 sm:w-16 sm:h-24 text-xs sm:text-base rounded-xl',
   };
 
   const isActuallyHidden = hidden || !card || card.hidden;

@@ -146,6 +146,7 @@ class GameRoom:
             else:
                 p.status = PlayerStatus.FOLDED
                 self.game.pot_manager.player_folded(player_id)
+                self.game._reconcile_after_non_actor_exit()
         p.status = PlayerStatus.SITTING_OUT
         return True
 

@@ -73,7 +73,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   return (
     <div className={`relative flex flex-col items-center transition-all duration-300 ${isFolded ? 'opacity-40 grayscale-[40%]' : ''}`}>
       {/* Hole Cards */}
-      <div className="flex -space-x-3 sm:-space-x-4 mb-0.5 sm:mb-1 z-10">
+      <div className="flex -space-x-2.5 sm:-space-x-3.5 mb-0.5 z-10">
         {player.cards && player.cards.length > 0 ? (
           player.cards.map((c, i) => {
             const isWinCard = winningCards.some(wc => wc.rank === c.rank && wc.suit === c.suit);
@@ -88,13 +88,13 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
             );
           })
         ) : (
-          <div className="h-9 sm:h-14 w-10 sm:w-12" />
+          <div className="h-8 sm:h-12 w-9 sm:w-11" />
         )}
       </div>
 
       {/* Avatar Card */}
       <div
-        className={`relative w-[84px] sm:w-32 bg-slate-900/95 border-2 ${
+        className={`relative w-[78px] sm:w-28 md:w-32 bg-slate-900/95 border-2 ${
           isWinner
             ? 'border-yellow-400 ring-2 ring-yellow-400/60 shadow-xl'
             : isCurrentActor

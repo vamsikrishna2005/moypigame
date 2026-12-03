@@ -66,21 +66,21 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const heroSeatOffset = heroSeatObj ? heroSeatObj.seat_number : 0;
 
   const mobileSeatPositions = [
-    { top: '85%', left: '50%' },
-    { top: '67%', left: '16%' },
-    { top: '24%', left: '16%' },
-    { top: '10%', left: '50%' },
-    { top: '24%', left: '84%' },
-    { top: '67%', left: '84%' },
+    { top: '92%', left: '50%' },
+    { top: '69%', left: '12%' },
+    { top: '26%', left: '12%' },
+    { top: '6%', left: '50%' },
+    { top: '26%', left: '88%' },
+    { top: '69%', left: '88%' },
   ];
 
   const desktopSeatPositions = [
-    { top: '81%', left: '50%' },
-    { top: '66%', left: '14%' },
-    { top: '25%', left: '14%' },
-    { top: '12%', left: '50%' },
-    { top: '25%', left: '86%' },
-    { top: '66%', left: '86%' },
+    { top: '91%', left: '50%' },
+    { top: '68%', left: '10%' },
+    { top: '24%', left: '10%' },
+    { top: '7%', left: '50%' },
+    { top: '24%', left: '90%' },
+    { top: '68%', left: '90%' },
   ];
 
   const playersBySeat = new Map(gameState.players.map((p) => [p.seat_number, p]));
@@ -99,11 +99,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   }
 
   return (
-    <div className="relative w-full max-w-5xl mx-auto flex flex-col items-center justify-center px-1 py-1 sm:p-4 gap-3">
+    <div className="relative w-full max-w-5xl mx-auto flex flex-col items-center justify-center px-1 py-2 sm:p-4 gap-3">
       {/* Outer Wooden Rail */}
-      <div className="relative w-full h-[460px] sm:h-[520px] md:h-auto md:aspect-[16/9] md:max-h-[600px] rounded-[96px] sm:rounded-[140px] md:rounded-[200px] bg-gradient-to-b from-amber-950 via-slate-900 to-amber-950 p-2 sm:p-4 md:p-6 shadow-2xl border-4 border-amber-900/60 flex items-center justify-center">
+      <div className="relative w-full h-[490px] sm:h-[540px] md:h-[540px] lg:h-[570px] my-5 sm:my-6 rounded-[96px] sm:rounded-[140px] md:rounded-[200px] bg-gradient-to-b from-amber-950 via-slate-900 to-amber-950 p-2 sm:p-4 md:p-6 shadow-2xl border-4 border-amber-900/60 flex items-center justify-center">
         {/* Inner Felt Table */}
-        <div className="relative w-full h-full rounded-[86px] sm:rounded-[124px] md:rounded-[180px] bg-gradient-to-b from-poker-felt-light via-poker-felt to-poker-felt-dark shadow-table-inner border border-emerald-500/30 flex flex-col items-center justify-center overflow-visible sm:overflow-hidden">
+        <div className="relative w-full h-full rounded-[86px] sm:rounded-[124px] md:rounded-[180px] bg-gradient-to-b from-poker-felt-light via-poker-felt to-poker-felt-dark shadow-table-inner border border-emerald-500/30 flex flex-col items-center justify-center overflow-visible">
           {/* Subtle Felt Center Emblem */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-10">
             <div className="w-44 h-20 sm:w-64 sm:h-32 rounded-full border-2 sm:border-4 border-yellow-300 flex items-center justify-center">
@@ -115,7 +115,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
           {/* Pre-Game Waiting & Direct Start Controls Right on Table */}
           {!isStarted ? (
-            <div className="relative z-30 bg-slate-950/90 border border-amber-500/40 rounded-2xl p-4 sm:p-5 max-w-xs sm:max-w-sm w-[88%] text-center shadow-2xl flex flex-col items-center gap-2.5 backdrop-blur-md">
+            <div className="relative z-30 bg-slate-950/90 border border-amber-500/40 rounded-2xl p-3 sm:p-5 max-w-[235px] sm:max-w-sm w-[82%] text-center shadow-2xl flex flex-col items-center gap-2 backdrop-blur-md">
               <div className="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
                 <Users className="w-4 h-4" />
                 <span>Room {roomCode} • {gameState.players.length}/{maxSeats} Seated</span>
@@ -168,8 +168,20 @@ export const PokerTable: React.FC<PokerTableProps> = ({
               </div>
             </div>
           ) : (
-            /* Center Table Area: Pots & Community Cards */
-            <div className="relative z-10 flex flex-col items-center gap-1.5 sm:gap-3 -mt-2 md:mt-0 px-2">
+            /* Center Table Area: Street Badge, Pots & Community Cards */
+            <div className="relative z-10 flex flex-col items-center gap-1.5 sm:gap-2 -mt-4 sm:-mt-3 px-2">
+              {/* Street Indicator & Hero Best Made Hand Badge */}
+              <div className="flex flex-wrap items-center justify-center gap-1">
+                <div className="px-2 sm:px-3 py-0.5 rounded-full bg-slate-950/80 border border-slate-700 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  #{gameState.hand_number} • {gameState.street} • ${gameState.small_blind}/${gameState.big_blind}
+                </div>
+                {gameState.hero_hand_description && (
+                  <div className="px-2 sm:px-3 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/40 text-[9px] sm:text-[10px] font-bold text-amber-200">
+                    {gameState.hero_hand_description}
+                  </div>
+                )}
+              </div>
+
               {gameState.pot_total > 0 && (
                 <div className="flex flex-col items-center gap-1">
                   <div className="bg-slate-950/90 border border-amber-500/40 rounded-full px-3 sm:px-4 py-0.5 sm:py-1 shadow-lg flex items-center gap-1.5 sm:gap-2 backdrop-blur-md">
@@ -210,24 +222,12 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   return (
                     <div
                       key={idx}
-                      className="w-11 h-16 sm:w-16 sm:h-24 rounded-lg border-2 border-dashed border-emerald-600/40 bg-emerald-950/20 flex items-center justify-center text-emerald-500/30 text-[9px] sm:text-xs font-mono font-bold"
+                      className="w-9 h-14 sm:w-14 sm:h-20 rounded-lg border-2 border-dashed border-emerald-600/40 bg-emerald-950/20 flex items-center justify-center text-emerald-500/30 text-[8px] sm:text-xs font-mono font-bold"
                     >
                       {idx < 3 ? 'FLOP' : idx === 3 ? 'TURN' : 'RIVER'}
                     </div>
                   );
                 })}
-              </div>
-
-              {/* Street Indicator & Hero Best Made Hand Badge */}
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                <div className="px-2.5 sm:px-3 py-0.5 rounded-full bg-slate-950/80 border border-slate-700 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                  #{gameState.hand_number} • {gameState.street} • ${gameState.small_blind}/${gameState.big_blind}
-                </div>
-                {gameState.hero_hand_description && (
-                  <div className="px-2.5 sm:px-3 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/40 text-[9px] sm:text-[10px] font-bold text-amber-200">
-                    {gameState.hero_hand_description}
-                  </div>
-                )}
               </div>
             </div>
           )}

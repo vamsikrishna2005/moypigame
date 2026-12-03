@@ -48,6 +48,14 @@ def _recv_state_where(ws, predicate, max_reads: int = 25) -> dict:
     raise AssertionError(f"Timed out waiting for matching table_update; last={last_state}")
 
 
+@pytest.fixture(autouse=True)
+def _cleanup_room_timers():
+    yield
+    for code in list(manager.rooms.keys()):
+        manager.cancel_turn_timer(code)
+        manager.cancel_next_hand_timer(code)
+
+
 def _actor_id(game: TexasHoldemGame) -> str:
     assert game.current_actor_idx is not None
     return game.players[game.current_actor_idx].id
@@ -266,6 +274,7 @@ def test_05_complete_poker_hand_played():
         sockets[p2["id"]] = ws2
 
         ws1.send_json({"type": "join_seat", "name": p1["username"]})
+        _recv_until_type(ws1, "wallet_sync")
         _recv_state_where(ws1, lambda d: any(p["id"] == p1["id"] for p in d["game_state"]["players"]))
         ws2.send_json({"type": "join_seat", "name": p2["username"]})
         _recv_state_where(ws2, lambda d: d["player_count"] == 2)
@@ -327,6 +336,7 @@ def test_06_and_07_showdown_winner_and_card_reveal_to_all_players():
     with client.websocket_connect(f"/ws/{code}/{p1['id']}?token={t1}") as ws1, \
          client.websocket_connect(f"/ws/{code}/{p2['id']}?token={t2}") as ws2:
         ws1.send_json({"type": "join_seat", "name": p1["username"]})
+        _recv_until_type(ws1, "wallet_sync")
         _recv_state_where(ws1, lambda d: any(p["id"] == p1["id"] for p in d["game_state"]["players"]))
         ws2.send_json({"type": "join_seat", "name": p2["username"]})
         _recv_state_where(ws2, lambda d: d["player_count"] == 2)
@@ -665,3 +675,89 @@ def test_15_invalid_actions_and_table_rules_rejected():
     late_joiner = room.add_human_player("p3", "LateCarol", chips=500)
     assert late_joiner.status == PlayerStatus.WAITING
     assert len(late_joiner.cards) == 0
+
+
+# ---------------------------------------------------------------------------
+# REGRESSION TESTS FOR PROJECT RESCUE AUDIT BUGS
+# ---------------------------------------------------------------------------
+def test_16_non_actor_sit_out_or_leave_reconciles_hand_cleanly():
+    room = manager.create_room("p1", "SitOut Reconcile", "cash", max_players=6, small_blind=10, big_blind=20, starting_chips=500)
+    room.add_human_player("p1", "Alice", chips=500, seat_number=0)
+    room.add_human_player("p2", "Bob", chips=500, seat_number=1)
+    room.start_game()
+
+    actor = _actor_id(room.game)
+    non_actor = "p2" if actor == "p1" else "p1"
+
+    # Non-actor sits out mid-hand -> must immediately award uncontested pot to actor
+    assert room.sit_out_player(non_actor) is True
+    assert room.game.street == Street.COMPLETED
+    assert room.game.hand_summary is not None
+    assert room.game.hand_summary["winner_id"] == actor
+    assert room.game.get_player(actor).chips == 520
+
+    # Also test non-actor remove_player in 3-way hand keeps current actor's turn intact
+    room3 = manager.create_room("p1", "ThreeWay Leave", "cash", max_players=6, small_blind=10, big_blind=20, starting_chips=500)
+    room3.add_human_player("p1", "A", chips=500, seat_number=0)
+    room3.add_human_player("p2", "B", chips=500, seat_number=1)
+    room3.add_human_player("p3", "C", chips=500, seat_number=2)
+    room3.start_game()
+    cur = _actor_id(room3.game)
+    other = next(p.id for p in room3.game.players if p.id != cur)
+    room3.game.remove_player(other)
+    # Hand continues with remaining 2 players AND current actor turn was not skipped
+    assert room3.game.street == Street.PREFLOP
+    assert _actor_id(room3.game) == cur
+
+
+def test_17_call_then_short_all_in_does_not_reopen_betting_for_caller():
+    game = TexasHoldemGame("short_all_in_caller", small_blind=10, big_blind=20)
+    game.add_player(Player(id="p1", name="Raiser", chips=500, seat_number=0))
+    game.add_player(Player(id="p2", name="Caller", chips=500, seat_number=1))
+    game.add_player(Player(id="p3", name="Shorty", chips=45, seat_number=2))
+    game.start_hand()
+
+    # p1=button, p2=SB(10), p3=BB(20 -> 25 behind, total 45).
+    # Preflop: p1 raises to 40
+    assert _actor_id(game) == "p1"
+    game.handle_action("p1", "raise", 40)
+    # p2 calls 40 (already acted facing the 40 full raise!)
+    assert _actor_id(game) == "p2"
+    game.handle_action("p2", "call", 30)
+    # p3 goes all-in for 45 (+5 short raise, < min_raise_size=20)
+    assert _actor_id(game) == "p3"
+    game.handle_action("p3", "all_in", 0)
+    # p1 (initial raiser) calls 45
+    assert _actor_id(game) == "p1"
+    p1_legal = game.get_legal_actions("p1")
+    assert "raise" not in p1_legal["actions"]
+    game.handle_action("p1", "call", 5)
+    # Now p2 (who called 40 earlier!) faces the +5 short all-in: must NOT be allowed to re-raise!
+    assert _actor_id(game) == "p2"
+    p2_legal = game.get_legal_actions("p2")
+    assert "raise" not in p2_legal["actions"]
+    assert "bet" not in p2_legal["actions"]
+    assert "call" in p2_legal["actions"]
+
+
+def test_18_rest_add_bot_sync_and_stats_user_auth_required():
+    client = TestClient(app)
+    # Unauthenticated /api/stats/user must be blocked (401)
+    anon_res = client.post("/api/stats/user", json={"id": "fake_id", "username": "FakeMint", "avatar": "a"})
+    assert anon_res.status_code == 401
+
+    host, host_tok = _register_user(client, "BotSyncHost")
+    headers = {"Authorization": f"Bearer {host_tok}"}
+    code = client.post(
+        "/api/rooms/create",
+        headers=headers,
+        json={"room_name": "Bot Sync Room", "host_id": host["id"], "host_name": host["username"]},
+    ).json()["room_code"]
+
+    with client.websocket_connect(f"/ws/{code}/{host['id']}?token={host_tok}") as ws:
+        _recv_until_type(ws, "table_update")
+        add_res = client.post(f"/api/rooms/{code}/add_bot", headers=headers, json={"personality": "tactical"})
+        assert add_res.status_code == 200
+        updated = _recv_state_where(ws, lambda d: d["player_count"] == 2)
+        assert updated["player_count"] == 2
+

@@ -142,8 +142,11 @@ class TexasHoldemGame:
                         if was_active_turn:
                             self.current_actor_idx = (i - 1) % len(self.players)
                             self._check_round_or_hand_completion()
-                        elif i < self.current_actor_idx:
-                            self.current_actor_idx -= 1
+                        else:
+                            if i < self.current_actor_idx:
+                                self.current_actor_idx -= 1
+                            if in_active_hand:
+                                self._reconcile_after_non_actor_exit()
 
                 return removed
         return None
@@ -455,6 +458,19 @@ class TexasHoldemGame:
         # Advance state
         self._check_round_or_hand_completion()
         return self.get_state_for_player(player_id)
+
+    def _reconcile_after_non_actor_exit(self) -> None:
+        """Handles uncontested win or street completion when a non-acting player folds/leaves."""
+        unfolded = self.get_unfolded_players()
+        if len(unfolded) <= 1:
+            self._end_hand_uncontested(unfolded[0] if unfolded else None)
+            return
+        active_info = [
+            (p.id, p.current_bet, p.status == PlayerStatus.ALL_IN)
+            for p in unfolded
+        ]
+        if self.betting.is_round_complete(active_info):
+            self._advance_street()
 
     def _check_round_or_hand_completion(self) -> None:
         """Determines whether hand ends uncontested, street progresses, or next player acts."""

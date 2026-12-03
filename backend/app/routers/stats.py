@@ -2,28 +2,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User, PlayerStats, HandHistory, Achievement
-from app.schemas import UserCreate
+from app.routers.auth import get_current_user
 from app.services.chip_service import get_user_transactions
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
 
 @router.post("/user")
-def get_or_create_user(req: UserCreate, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.id == req.id).first()
-    if not user:
-        user = User(id=req.id, username=req.username, avatar=req.avatar, chips=5000)
-        stats = PlayerStats(user_id=req.id)
-        db.add(user)
-        db.add(stats)
-        db.commit()
-        db.refresh(user)
-
+def get_or_create_user(current_user: User = Depends(get_current_user)):
     return {
-        "id": user.id,
-        "username": user.username,
-        "avatar": user.avatar,
-        "chips": user.chips
+        "id": current_user.id,
+        "username": current_user.username,
+        "avatar": current_user.avatar,
+        "chips": current_user.chips
     }
 
 
