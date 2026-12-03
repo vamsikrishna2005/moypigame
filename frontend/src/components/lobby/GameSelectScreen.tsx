@@ -501,10 +501,11 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
                   </div>
                   <button
                     type="button"
+                    disabled={r.player_count >= r.max_players}
                     onClick={() => onJoinByCode(r.room_code)}
-                    className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg text-xs shrink-0 cursor-pointer"
+                    className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-lg text-xs shrink-0 cursor-pointer"
                   >
-                    Join
+                    {r.player_count >= r.max_players ? 'Full' : 'Join'}
                   </button>
                 </div>
               ))}

@@ -11,6 +11,7 @@ interface PlayerSeatProps {
   isDealer: boolean;
   isSmallBlind: boolean;
   isBigBlind: boolean;
+  isWinner?: boolean;
   isDisconnected?: boolean;
   winningCards?: CardData[];
   onTakeSeat?: () => void;
@@ -26,6 +27,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   isDealer,
   isSmallBlind,
   isBigBlind,
+  isWinner = false,
   isDisconnected = false,
   winningCards = [],
   onTakeSeat,
@@ -93,7 +95,9 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
       {/* Avatar Card */}
       <div
         className={`relative w-[84px] sm:w-32 bg-slate-900/95 border-2 ${
-          isCurrentActor
+          isWinner
+            ? 'border-yellow-400 ring-2 ring-yellow-400/60 shadow-xl'
+            : isCurrentActor
             ? 'border-amber-400 ring-2 ring-amber-400/35 shadow-xl'
             : isHero
             ? 'border-emerald-500/70 shadow-lg'
@@ -166,7 +170,12 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
         )}
 
         {/* Status text */}
-        {isAllIn && (
+        {isWinner && (
+          <span className="text-[9px] sm:text-[10px] uppercase font-black text-yellow-300 tracking-wider mt-0.5">
+            WINNER
+          </span>
+        )}
+        {isAllIn && !isWinner && (
           <span className="text-[10px] uppercase font-black text-rose-400 tracking-wider mt-0.5">
             ALL-IN
           </span>
@@ -174,6 +183,16 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
         {isFolded && (
           <span className="text-[10px] font-semibold text-slate-500 mt-0.5">
             Folded
+          </span>
+        )}
+        {player.status === 'waiting' && (
+          <span className="text-[9px] font-semibold text-sky-400 mt-0.5">
+            Next Hand
+          </span>
+        )}
+        {player.status === 'sitting_out' && (
+          <span className="text-[9px] font-semibold text-slate-400 mt-0.5">
+            Sitting Out
           </span>
         )}
         {isDisconnected && !isFolded && (

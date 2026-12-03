@@ -152,3 +152,22 @@ class TaskClaim(Base):
     task_id = Column(String, index=True, nullable=False)
     reward_amount = Column(Integer, nullable=False)
     claimed_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class PokerTableRecord(Base):
+    __tablename__ = "poker_tables"
+
+    room_code = Column(String, primary_key=True, index=True)
+    room_name = Column(String, nullable=False)
+    host_id = Column(String, index=True, nullable=False)
+    game_mode = Column(String, default="cash")
+    max_players = Column(Integer, default=6)
+    small_blind = Column(Integer, default=10)
+    big_blind = Column(Integer, default=20)
+    min_buy_in = Column(Integer, default=200)
+    max_buy_in = Column(Integer, default=5000)
+    turn_timeout_seconds = Column(Integer, default=25)
+    status = Column(String, default="waiting")  # waiting, playing, closed
+    player_count = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    closed_at = Column(DateTime, nullable=True)

@@ -15,6 +15,7 @@ class CreateRoomRequest(BaseModel):
     min_buy_in: int = Field(default=200, ge=20, le=50000)
     max_buy_in: int = Field(default=5000, ge=100, le=100000)
     turn_timeout_seconds: int = Field(default=25, ge=5, le=120)
+    client_request_id: Optional[str] = None
 
 
 class RebuyRequest(BaseModel):

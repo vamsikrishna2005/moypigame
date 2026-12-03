@@ -55,14 +55,32 @@ class GameRoom:
         self.charged_buy_ins: Set[str] = set()
         self.disconnected_players: Set[str] = set()
         self.is_started: bool = False
+        self.is_closed: bool = False
+        self.min_players: int = 2
         self.turn_timeout_seconds: int = turn_timeout_seconds
         self.turn_deadline: Optional[float] = None
+        self.auto_next_hand_seconds: int = 5
+        self.next_hand_deadline: Optional[float] = None
         self.ai_task: Optional[asyncio.Task] = None
         self.turn_timer_task: Optional[asyncio.Task] = None
+        self.next_hand_timer_task: Optional[asyncio.Task] = None
+        self._lock: Optional[asyncio.Lock] = None
         self.last_ai_explanation: Optional[Dict[str, str]] = None
 
-    def add_human_player(self, player_id: str, name: str, avatar: str = "default", chips: Optional[int] = None) -> Player:
-        # Check if already seated
+    def get_lock(self) -> asyncio.Lock:
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        return self._lock
+
+    def add_human_player(
+        self,
+        player_id: str,
+        name: str,
+        avatar: str = "default",
+        chips: Optional[int] = None,
+        seat_number: Optional[int] = None
+    ) -> Player:
+        # Check if already seated (prevent duplicate seat occupancy)
         existing = self.game.get_player(player_id)
         if existing:
             existing.name = name
@@ -71,31 +89,92 @@ class GameRoom:
             return existing
 
         taken_seats = {p.seat_number for p in self.game.players}
-        seat = 0
-        while seat in taken_seats and seat < self.max_players:
-            seat += 1
+        if len(self.game.players) >= self.max_players:
+            raise ValueError("Table is full.")
+
+        if seat_number is not None:
+            if seat_number < 0 or seat_number >= self.max_players:
+                raise ValueError(f"Seat {seat_number + 1} is invalid.")
+            if seat_number in taken_seats:
+                raise ValueError(f"Seat {seat_number + 1} is already occupied.")
+            seat = seat_number
+        else:
+            seat = 0
+            while seat in taken_seats and seat < self.max_players:
+                seat += 1
+
+        if seat >= self.max_players:
+            raise ValueError("No open seats available.")
 
         buy_in = chips if (chips is not None and chips > 0) else self.starting_chips
+        in_running_hand = (
+            self.is_started
+            and self.game.hand_number > 0
+            and self.game.street not in (Street.SHOWDOWN, Street.COMPLETED)
+        )
+        initial_status = PlayerStatus.WAITING if in_running_hand else PlayerStatus.ACTIVE
+
         player = Player(
             id=player_id,
             name=name,
             chips=buy_in,
             seat_number=seat,
             is_ai=False,
-            avatar=avatar
+            avatar=avatar,
+            status=initial_status
         )
         self.game.add_player(player)
         if self.spectators and player_id in self.spectators:
             self.spectators.remove(player_id)
 
         if self.team_manager:
-            # Assign team alternatingly
             t_ids = list(self.team_manager.teams.keys())
             team_choice = t_ids[seat % len(t_ids)]
             player.team_id = team_choice
             self.team_manager.assign_player(player_id, team_choice)
 
         return player
+
+    def sit_out_player(self, player_id: str) -> bool:
+        p = self.game.get_player(player_id)
+        if not p:
+            return False
+        if p.is_in_hand and self.game.hand_number > 0 and self.game.street not in (Street.SHOWDOWN, Street.COMPLETED):
+            # Fold them cleanly if currently in an active hand
+            if self.game.current_actor_idx is not None and self.game.players[self.game.current_actor_idx].id == player_id:
+                self.game.handle_action(player_id, "fold", 0)
+            else:
+                p.status = PlayerStatus.FOLDED
+                self.game.pot_manager.player_folded(player_id)
+        p.status = PlayerStatus.SITTING_OUT
+        return True
+
+    def sit_in_player(self, player_id: str) -> bool:
+        p = self.game.get_player(player_id)
+        if not p or p.chips <= 0:
+            return False
+        in_running_hand = (
+            self.is_started
+            and self.game.hand_number > 0
+            and self.game.street not in (Street.SHOWDOWN, Street.COMPLETED)
+        )
+        p.status = PlayerStatus.WAITING if in_running_hand else PlayerStatus.ACTIVE
+        return True
+
+    def reassign_host_if_needed(self, leaving_player_id: Optional[str] = None) -> Optional[str]:
+        """If the current host left or disconnected, reassign host to next eligible human player."""
+        if leaving_player_id is not None and self.host_id != leaving_player_id:
+            return self.host_id
+        human_candidates = [
+            p for p in self.game.players
+            if not p.is_ai and p.id != leaving_player_id
+        ]
+        connected_humans = [p for p in human_candidates if p.id not in self.disconnected_players]
+        chosen = connected_humans[0] if connected_humans else (human_candidates[0] if human_candidates else None)
+        if chosen:
+            self.host_id = chosen.id
+            return self.host_id
+        return None
 
     def add_bot_player(self, personality: str = "casual", seat_number: Optional[int] = None) -> Player:
         taken_seats = {p.seat_number for p in self.game.players}
@@ -186,22 +265,35 @@ class GameRoom:
         if self.turn_deadline is not None:
             turn_remaining = max(0.0, round(self.turn_deadline - now, 1))
 
+        next_hand_remaining = None
+        if self.next_hand_deadline is not None:
+            next_hand_remaining = max(0.0, round(self.next_hand_deadline - now, 1))
+
+        active_eligible = len(self.game.get_active_players())
+
         return {
             "room_code": self.room_code,
             "room_name": self.room_name,
             "host_id": self.host_id,
             "game_mode": self.game_mode,
             "max_players": self.max_players,
+            "min_players": self.min_players,
+            "player_count": len(self.game.players),
+            "can_start": active_eligible >= self.min_players,
             "small_blind": self.game.small_blind,
             "big_blind": self.game.big_blind,
             "min_buy_in": self.min_buy_in,
             "max_buy_in": self.max_buy_in,
             "is_started": self.is_started,
+            "is_closed": self.is_closed,
             "spectator_count": len(self.spectators),
             "disconnected_player_ids": list(self.disconnected_players),
             "turn_timeout_seconds": self.turn_timeout_seconds,
             "turn_deadline": self.turn_deadline,
             "turn_remaining_seconds": turn_remaining,
+            "auto_next_hand_seconds": self.auto_next_hand_seconds,
+            "next_hand_deadline": self.next_hand_deadline,
+            "next_hand_remaining_seconds": next_hand_remaining,
             "server_time": now,
             "game_state": game_state,
             "team_scores": team_scores,

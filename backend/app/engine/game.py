@@ -74,9 +74,38 @@ class TexasHoldemGame:
     def add_player(self, player: Player) -> bool:
         if len(self.players) >= 9:
             return False
-        # Insert sorted by seat_number
+        # Prevent duplicate player or duplicate seat occupancy
+        if self.get_player(player.id) is not None:
+            return False
+        if any(p.seat_number == player.seat_number for p in self.players):
+            return False
+
+        # Never deal or activate a player mid-hand; queue them as WAITING for next hand
+        if self.hand_number > 0 and self.street not in (Street.SHOWDOWN, Street.COMPLETED):
+            if player.status not in (PlayerStatus.SITTING_OUT, PlayerStatus.ELIMINATED):
+                player.status = PlayerStatus.WAITING
+
+        curr_actor_id = (
+            self.players[self.current_actor_idx].id
+            if self.current_actor_idx is not None and self.current_actor_idx < len(self.players)
+            else None
+        )
+        dealer_id = self.dealer_player_id
+
         self.players.append(player)
         self.players.sort(key=lambda p: p.seat_number)
+
+        # Preserve actor & button indices after sorting
+        if curr_actor_id:
+            for idx, p in enumerate(self.players):
+                if p.id == curr_actor_id:
+                    self.current_actor_idx = idx
+                    break
+        if dealer_id:
+            for idx, p in enumerate(self.players):
+                if p.id == dealer_id:
+                    self.button_idx = idx
+                    break
         return True
 
     def remove_player(self, player_id: str) -> Optional[Player]:
@@ -142,6 +171,7 @@ class TexasHoldemGame:
     def start_hand(self) -> bool:
         active = self.get_active_players()
         if len(active) < 2:
+            self.current_actor_idx = None
             return False
 
         self.hand_number += 1
@@ -295,7 +325,7 @@ class TexasHoldemGame:
             raise ValueError(f"Not player's turn. Expected {current_player.id}, got {player_id}")
 
         legal = self.get_legal_actions(player_id)
-        action_lower = str(action).lower().strip()
+        action_lower = (action.value if isinstance(action, Enum) else str(action)).lower().strip()
         if action_lower not in legal["actions"]:
             raise ValueError(f"Illegal action: {action_lower}. Legal actions: {legal['actions']}")
 
@@ -566,8 +596,22 @@ class TexasHoldemGame:
                 recipient.chips += award.amount
 
         self.street = Street.COMPLETED
+        winner_ids = list(dict.fromkeys(a.player_id for a in awards))
+        best_rank_name = ""
+        if showdown_players_summary:
+            winner_evals = [
+                sp["evaluation"]
+                for sp in showdown_players_summary
+                if sp["player_id"] in winner_ids and sp.get("evaluation")
+            ]
+            if winner_evals:
+                top_desc = winner_evals[0].get("description", "")
+                best_rank_name = "Royal Flush" if "Royal Flush" in top_desc else winner_evals[0].get("rank_name", "")
+
         self.hand_summary = {
             "type": "showdown",
+            "winner_ids": winner_ids,
+            "winning_hand_name": best_rank_name,
             "community_cards": [c.to_dict() for c in self.community_cards],
             "awards": [{"player_id": a.player_id, "amount": a.amount, "reason": a.reason} for a in awards],
             "showdown_players": showdown_players_summary,
@@ -579,15 +623,21 @@ class TexasHoldemGame:
     def get_state_for_player(self, player_id: Optional[str] = None) -> Dict[str, Any]:
         """
         Creates an authoritative sanitized view of the table.
-        Hidden cards of other players are NEVER revealed unless hand is at SHOWDOWN/COMPLETED.
+        Private cards are NEVER exposed before showdown, folded cards always stay hidden,
+        and uncontested fold winners do NOT have their cards revealed.
         """
-        is_terminal = self.street in (Street.SHOWDOWN, Street.COMPLETED)
+        is_showdown = (
+            self.street in (Street.SHOWDOWN, Street.COMPLETED)
+            and self.hand_summary is not None
+            and self.hand_summary.get("type") == "showdown"
+        )
         curr_actor_id = self.players[self.current_actor_idx].id if self.current_actor_idx is not None else None
 
         table_players = []
         for p in self.players:
-            # Reveal cards only if it's the player themselves or if it's showdown and player didn't fold
-            can_reveal = (player_id == p.id) or (is_terminal and p.status != PlayerStatus.FOLDED)
+            can_reveal = (player_id == p.id) or (
+                is_showdown and p.status in (PlayerStatus.ACTIVE, PlayerStatus.ALL_IN)
+            )
             table_players.append(p.to_dict(show_cards=can_reveal))
 
         legal = self.get_legal_actions(player_id) if player_id and player_id == curr_actor_id else None

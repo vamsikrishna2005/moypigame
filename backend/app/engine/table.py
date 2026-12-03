@@ -9,6 +9,7 @@ class PlayerStatus(str, Enum):
     ACTIVE = "active"
     FOLDED = "folded"
     ALL_IN = "all_in"
+    WAITING = "waiting"       # Joined mid-hand; sits in automatically on next hand
     SITTING_OUT = "sitting_out"
     ELIMINATED = "eliminated"
 

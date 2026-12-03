@@ -85,13 +85,17 @@ export const App: React.FC = () => {
   const [joinCodeInput, setJoinCodeInput] = useState<string>('');
   const [newRoomMode, setNewRoomMode] = useState<string>('computer');
   const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
+  const creatingRoomRef = useRef<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [timeoutToast, setTimeoutToast] = useState<string | null>(null);
+  const [infoToast, setInfoToast] = useState<string | null>(null);
   const [chatToast, setChatToast] = useState<{ sender: string; text: string } | null>(null);
 
-  // Live Turn Countdown state (computed via server clock delta to avoid client clock skew)
+  // Live Turn & Next-Hand Countdown state (computed via server clock delta to avoid client clock skew)
   const [turnSecondsLeft, setTurnSecondsLeft] = useState<number | null>(null);
   const timerAnchorRef = useRef<{ remainingAtReceipt: number; receivedAtMs: number } | null>(null);
+  const [nextHandSecondsLeft, setNextHandSecondsLeft] = useState<number | null>(null);
+  const nextHandAnchorRef = useRef<{ remainingAtReceipt: number; receivedAtMs: number } | null>(null);
 
   // Pending bots & auto-start config when creating a single-player / AI room
   const pendingAutoSetupRef = useRef<{
@@ -127,16 +131,25 @@ export const App: React.FC = () => {
     }
   }, [savedToken]);
 
-  // Live 250ms countdown ticker
+  // Live 250ms countdown ticker (turn timer + auto next-hand countdown)
   useEffect(() => {
     const interval = setInterval(() => {
+      const now = Date.now();
       if (!timerAnchorRef.current) {
         setTurnSecondsLeft(null);
-        return;
+      } else {
+        const elapsedSec = (now - timerAnchorRef.current.receivedAtMs) / 1000;
+        const left = Math.max(0, timerAnchorRef.current.remainingAtReceipt - elapsedSec);
+        setTurnSecondsLeft(left);
       }
-      const elapsedSec = (Date.now() - timerAnchorRef.current.receivedAtMs) / 1000;
-      const left = Math.max(0, timerAnchorRef.current.remainingAtReceipt - elapsedSec);
-      setTurnSecondsLeft(left);
+
+      if (!nextHandAnchorRef.current) {
+        setNextHandSecondsLeft(null);
+      } else {
+        const nextElapsed = (now - nextHandAnchorRef.current.receivedAtMs) / 1000;
+        const nextLeft = Math.max(0, nextHandAnchorRef.current.remainingAtReceipt - nextElapsed);
+        setNextHandSecondsLeft(nextLeft);
+      }
     }, 250);
 
     return () => clearInterval(interval);
@@ -170,11 +183,7 @@ export const App: React.FC = () => {
           ws.send(JSON.stringify({ type: 'add_bot', personality }));
         });
         if (pending.autoStart) {
-          setTimeout(() => {
-            if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: 'start_game' }));
-            }
-          }, 300);
+          ws.send(JSON.stringify({ type: 'start_game' }));
         }
         if (pending.openLobby) {
           setShowLobbyModal(true);
@@ -205,6 +214,25 @@ export const App: React.FC = () => {
             timerAnchorRef.current = null;
             setTurnSecondsLeft(null);
           }
+
+          if (
+            nextState.next_hand_deadline !== null &&
+            nextState.next_hand_deadline !== undefined &&
+            nextState.server_time !== undefined &&
+            Boolean(nextState.game_state.hand_summary)
+          ) {
+            const nextRemaining = Math.max(0, nextState.next_hand_deadline - nextState.server_time);
+            nextHandAnchorRef.current = {
+              remainingAtReceipt: nextRemaining,
+              receivedAtMs: Date.now(),
+            };
+            setNextHandSecondsLeft(nextRemaining);
+          } else {
+            nextHandAnchorRef.current = null;
+            setNextHandSecondsLeft(null);
+          }
+        } else if (payload.type === 'showdown_reveal') {
+          sound.playWinFanfare();
         } else if (payload.type === 'wallet_sync') {
           setCurrentUser((prev) => {
             if (!prev) return prev;
@@ -217,6 +245,20 @@ export const App: React.FC = () => {
           sound.playFold();
           setTimeoutToast(payload.message || `${payload.player_name} timed out and auto-folded.`);
           setTimeout(() => setTimeoutToast(null), 4000);
+        } else if (payload.type === 'info') {
+          setInfoToast(payload.message);
+          setTimeout(() => setInfoToast(null), 4000);
+        } else if (payload.type === 'table_closed') {
+          setErrorMsg(payload.message || 'Table has been closed.');
+          timerAnchorRef.current = null;
+          nextHandAnchorRef.current = null;
+          setTurnSecondsLeft(null);
+          setNextHandSecondsLeft(null);
+          setRoomCode(null);
+          setRoomState(null);
+          setShowLobbyModal(false);
+          setScreen('select_game');
+          setTimeout(() => setErrorMsg(null), 5000);
         } else if (payload.type === 'chat_message') {
           setChatToast({ sender: payload.player_name, text: payload.message });
           setTimeout(() => setChatToast(null), 4000);
@@ -328,7 +370,8 @@ export const App: React.FC = () => {
   };
 
   const handleLaunchGame = async (options: GameLaunchOptions) => {
-    if (!currentUser || !authToken) return;
+    if (!currentUser || !authToken || creatingRoomRef.current) return;
+    creatingRoomRef.current = true;
     setCreatingRoom(true);
     try {
       const apiGameMode =
@@ -337,6 +380,8 @@ export const App: React.FC = () => {
           : options.mode === 'friends'
           ? 'cash'
           : options.mode;
+
+      const clientRequestId = `${currentUser.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       const res = await fetch('/api/rooms/create', {
         method: 'POST',
@@ -356,6 +401,7 @@ export const App: React.FC = () => {
           min_buy_in: options.minBuyIn,
           max_buy_in: options.maxBuyIn,
           turn_timeout_seconds: options.turnTimeoutSeconds,
+          client_request_id: clientRequestId,
         }),
       });
       if (!res.ok) {
@@ -391,6 +437,7 @@ export const App: React.FC = () => {
       setErrorMsg(e.message || 'Failed to launch game');
       setTimeout(() => setErrorMsg(null), 4000);
     } finally {
+      creatingRoomRef.current = false;
       setCreatingRoom(false);
     }
   };
@@ -428,11 +475,22 @@ export const App: React.FC = () => {
       wsRef.current = null;
     }
     timerAnchorRef.current = null;
+    nextHandAnchorRef.current = null;
     setTurnSecondsLeft(null);
+    setNextHandSecondsLeft(null);
     setRoomCode(null);
     setRoomState(null);
     setShowLobbyModal(false);
     setScreen('select_game');
+  };
+
+  const handleSitToggle = () => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN || !heroPlayer) return;
+    if (heroPlayer.status === 'sitting_out') {
+      wsRef.current.send(JSON.stringify({ type: 'sit_in' }));
+    } else {
+      wsRef.current.send(JSON.stringify({ type: 'sit_out' }));
+    }
   };
 
   const handleRebuy = () => {
@@ -494,6 +552,11 @@ export const App: React.FC = () => {
   const heroCards: CardData[] = heroPlayer?.cards || [];
   const isMyTurn = roomState?.game_state.current_actor_id === currentUser.id;
   const turnTimeoutSec = roomState?.turn_timeout_seconds ?? 25;
+  const isHost = Boolean(roomState && roomState.host_id === currentUser.id);
+  const canStart = Boolean(
+    roomState &&
+      (roomState.can_start ?? roomState.game_state.players.length >= (roomState.min_players ?? 2))
+  );
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between selection:bg-yellow-400 selection:text-slate-950 font-sans">
@@ -595,14 +658,30 @@ export const App: React.FC = () => {
             <span className="hidden sm:inline">Multi-Mobile</span>
           </button>
 
-          {/* Room Lobby Pill */}
+          {/* Room Lobby Pill (Mobile + Desktop) */}
           {roomState && screen === 'table' && (
             <button
               onClick={() => setShowLobbyModal(true)}
-              className="hidden lg:flex items-center gap-1.5 bg-slate-800/80 hover:bg-slate-700 px-2.5 py-1 rounded-xl border border-slate-700 text-xs font-bold transition cursor-pointer"
+              className="flex items-center gap-1 bg-slate-800/80 hover:bg-slate-700 px-2 sm:px-2.5 py-1 rounded-xl border border-slate-700 text-[11px] sm:text-xs font-bold transition cursor-pointer shrink-0"
+              title="Open Table Lobby & Host Controls"
             >
               <Users className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Room: {roomState.room_code}</span>
+              <span className="font-mono">{roomState.room_code}</span>
+            </button>
+          )}
+
+          {/* Sit Out / Sit In Toggle */}
+          {roomState && screen === 'table' && heroPlayer && (
+            <button
+              onClick={handleSitToggle}
+              className={`px-2 sm:px-2.5 py-1 rounded-xl border text-[11px] font-bold transition cursor-pointer shrink-0 ${
+                heroPlayer.status === 'sitting_out'
+                  ? 'bg-emerald-700/80 hover:bg-emerald-600 border-emerald-500/40 text-white'
+                  : 'bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300'
+              }`}
+              title={heroPlayer.status === 'sitting_out' ? 'Return to Seat Next Hand' : 'Sit Out Next Hand'}
+            >
+              {heroPlayer.status === 'sitting_out' ? 'Sit In' : 'Sit Out'}
             </button>
           )}
 
@@ -683,6 +762,13 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {/* Room / Host / Seat Info Toast */}
+      {infoToast && !timeoutToast && (
+        <div className="fixed top-14 left-1/2 transform -translate-x-1/2 z-50 bg-slate-900/95 text-emerald-300 font-bold text-xs py-2 px-4 rounded-xl shadow-xl border border-emerald-500/40">
+          {infoToast}
+        </div>
+      )}
+
       {/* Chat Toast Notification */}
       {chatToast && (
         <div className="fixed top-14 right-4 z-50 bg-indigo-950/95 border border-indigo-400 text-indigo-100 font-bold text-xs py-2 px-3 rounded-xl shadow-xl flex items-center gap-2 animate-fade-in">
@@ -734,23 +820,36 @@ export const App: React.FC = () => {
             <div className="flex-1 flex items-center justify-center">
               <PokerTable
                 gameState={roomState.game_state}
+                roomCode={roomState.room_code}
                 heroId={currentUser.id}
+                isStarted={roomState.is_started}
+                isHost={isHost}
+                canStart={canStart}
                 maxSeats={roomState.max_players}
                 disconnectedPlayerIds={roomState.disconnected_player_ids || []}
                 turnSecondsLeft={turnSecondsLeft}
                 turnTimeoutSeconds={turnTimeoutSec}
+                nextHandSecondsLeft={nextHandSecondsLeft}
                 canRebuy={
                   roomState.game_mode !== 'tournament' &&
                   (heroPlayer?.chips ?? 0) < (roomState.big_blind ?? 20) &&
                   currentUser.chips >= 100
                 }
                 onRebuy={handleRebuy}
-                onTakeSeat={() => {
+                onStartGame={handleStartGame}
+                onAddBot={() => {
+                  const personalities = ['tactical', 'aggressive', 'balanced', 'conservative', 'beginner'];
+                  const nextPersonality = personalities[roomState.game_state.players.length % personalities.length];
+                  handleAddBot(nextPersonality);
+                }}
+                onInviteFriends={() => setShowLobbyModal(true)}
+                onTakeSeat={(seatIdx: number) => {
                   wsRef.current?.send(
                     JSON.stringify({
                       type: 'join_seat',
                       name: currentUser.username,
                       avatar: currentUser.avatar,
+                      seat_number: seatIdx,
                     })
                   );
                 }}
